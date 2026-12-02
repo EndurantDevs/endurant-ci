@@ -229,7 +229,7 @@ def queued_transfer_job(repository, run, *, producer):
         raise ValueError("queued image transfer requires one exact own job")
     expected = {"id": own[0]["id"], "name": name, "run_id": run["id"],
                 "run_attempt": run["run_attempt"], "head_sha": run["head_sha"],
-                "head_branch": run["head_branch"], "runner_name": runner}
+                "head_branch": run["head_branch"]}
     for attempt in range(10):
         if attempt:
             current = github.api(repository, f"actions/runs/{run['id']}")
@@ -242,15 +242,17 @@ def queued_transfer_job(repository, run, *, producer):
                     or current.get("conclusion") is not None):
                 raise ValueError("queued image transfer run or attempt changed during readback")
         job = github.api(repository, f"actions/jobs/{expected['id']}")
+        active = [step for step in job.get("steps", []) if step.get("status") == "in_progress"]
+        queued = job.get("status") == "queued" and not active
         if (any(type(job.get(field)) is not int for field in ("id", "run_id", "run_attempt"))
                 or any(job.get(field) != value for field, value in expected.items())
-                or job.get("status") != "in_progress" or job.get("conclusion") is not None
+                or job.get("runner_name") not in (runner, None, "")
+                or (not queued and job.get("status") != "in_progress") or job.get("conclusion") is not None
                 or job.get("completed_at") is not None):
             raise ValueError("queued image transfer requires its exact still-active job")
-        active = [step for step in job.get("steps", []) if step.get("status") == "in_progress"]
         if any(step.get("name") not in steps or step.get("conclusion") is not None for step in active):
             raise ValueError("queued image transfer requires its trusted active step")
-        if job.get("started_at") and len(active) == 1:
+        if job.get("runner_name") == runner and job.get("started_at") and len(active) == 1:
             return job
         if attempt < 9:
             time.sleep(2)
@@ -413,13 +415,23 @@ def image_inputs(identity, run, jobs):
 
 
 def admit():
+    for delay in (2, 5, 10, 20, 30):
+        try:
+            return _admit()
+        except (github.JobInventoryPending, artifacts.InventoryPending):
+            time.sleep(delay)
+    return _admit()
+
+
+def _admit():
     if os.environ["GITHUB_JOB"] != "dev-image-publication":
         raise ValueError("publication requires its own trusted job")
     identity, run = context()
     repository = identity["repository"]
     jobs = artifacts.effective_jobs(repository, run)
     own = [job for job in jobs if job.get("name") == JOB]
-    if run.get("status") == "queued" and len(own) == 1:
+    if len(own) == 1 and (run.get("status") == "queued" or
+                          own[0].get("status") == "queued" and own[0].get("conclusion") is None):
         fresh = queued_transfer_job(repository, run, producer=False)
         if fresh["id"] != own[0]["id"]:
             raise ValueError("publication job changed during readback")
@@ -616,9 +628,16 @@ class UploadPending(ValueError):
 
 
 def uploaded_payload(expected, run, job, *, intent=False):
-    """Wait briefly for readback without accepting partial or changed authority."""
+    """Wait for the exact run, job, step and artifact views to converge."""
     repository = expected["identity"]["repository"]
-    for attempt in range(10):
+    pointer = os.environ.get("IMAGE_INTENT_ARTIFACT_ID" if intent else "IMAGE_RECEIPT_ARTIFACT_ID")
+    if pointer and not re.fullmatch(r"[1-9][0-9]{0,19}", pointer):
+        raise ValueError("invalid publication upload artifact ID")
+    observed = {"id": int(pointer)} if pointer else {}
+    upload_step(job, intent, observed)
+    deadline = time.monotonic() + 180
+    delay = 2
+    while True:
         fresh = github.api(repository, f"actions/jobs/{job['id']}")
         if (any(type(fresh.get(key)) is not int for key in ("id", "run_id", "run_attempt"))
                 or fresh.get("id") != job["id"] or fresh.get("run_id") != run["id"]
@@ -626,50 +645,107 @@ def uploaded_payload(expected, run, job, *, intent=False):
                 or fresh.get("status") != "in_progress" or fresh.get("conclusion") is not None):
             raise ValueError("publication upload requires its exact still-active publisher job")
         try:
-            return upload_snapshot(expected, run, fresh, intent=intent)
+            return upload_snapshot(expected, run, fresh, intent=intent, observed=observed, has_pointer=bool(pointer))
         except UploadPending:
-            if attempt == 9:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
                 raise
-            time.sleep(2)
+            time.sleep(min(delay, remaining))
+            delay = min(15, delay * 2)
 
 
-def upload_snapshot(expected, run, job, *, intent=False):
+def observe_upload(observed, field, value):
+    if value is not None and observed.setdefault(field, value) != value:
+        raise ValueError(f"publication upload changed its {field}")
+
+
+def upload_step(job, intent, observed):
+    steps = [step for step in job.get("steps", []) if step.get("name") == (INTENT_UPLOAD if intent else RECEIPT_UPLOAD)]
+    if len(steps) > 1:
+        raise ValueError("current publication upload is ambiguous")
+    step = steps[0] if steps else {}
+    observe_upload(observed, "step number", step.get("number"))
+    if step.get("status") == "completed":
+        observe_upload(observed, "step conclusion", step.get("conclusion"))
+        for field in ("started_at", "completed_at"):
+            observe_upload(observed, field, step.get(field))
+    return step
+
+
+def observe_artifact(observed, item, name, run, max_bytes):
+    """Remember immutable fields as the list and exact-ID records become visible."""
+    identifier, size, digest = (item.get(key) for key in ("id", "size_in_bytes", "digest"))
+    if (item.get("name") not in (None, name) or (item.get("expired") is not None and item["expired"] is not False)
+            or (identifier is not None and (type(identifier) is not int or identifier <= 0))
+            or (size is not None and (type(size) is not int or not 0 <= size <= 2 * max_bytes))
+            or (digest not in (None, "") and (not isinstance(digest, str) or not DIGEST.fullmatch(digest)))):
+        raise ValueError("invalid publication artifact metadata")
+    producer = item.get("workflow_run") or {}
+    if (producer.get("id") not in (None, run["id"]) or producer.get("head_sha") not in (None, run["head_sha"])):
+        raise ValueError("publication artifact belongs to another run")
+    if item.get("expires_at") and artifacts.timestamp(item["expires_at"]) <= datetime.now(timezone.utc):
+        raise ValueError("publication artifact expired")
+    for field in ("id", "size_in_bytes", "digest", "created_at"):
+        if item.get(field):
+            observe_upload(observed, field, item[field])
+
+
+def upload_snapshot(expected, run, job, *, intent, observed, has_pointer):
     """Authenticate the immutable uploaded ZIP and its single bounded JSON payload."""
     identity = expected.get("publisher", expected["identity"])
     repository = identity["repository"]
     max_bytes = INTENT_MAX_BYTES if intent else 65536
     name = proof_name(identity, intent, recovery="publisher" in expected, reviewed="reviewed_approval" in expected)
-    items = [item for item in github.pages(repository, f"actions/runs/{run['id']}/artifacts", "artifacts") if item.get("name") == name]
-    steps = [step for step in job.get("steps", []) if step.get("name") == (INTENT_UPLOAD if intent else RECEIPT_UPLOAD)]
-    if not intent and len(steps) == 1 and steps[0].get("status") == "completed":
-        # The private consumer requires this exact step and the whole attempt to succeed.
-        # A terminal failed upload cannot authorize deployment, even if its backend
-        # committed an artifact before losing the response. A rerun is another attempt.
-        if steps[0].get("conclusion") in {"failure", "cancelled"}:
-            return None
-        if not items and steps[0].get("conclusion") == "skipped":
-            return None
-    if len(items) > 1 or len(steps) > 1:
+    listing = f"actions/runs/{run['id']}/artifacts?name={urllib.parse.quote(name, safe='')}"
+    items = [item for item in github.pages(repository, listing, "artifacts") if item.get("name") == name]
+    step = upload_step(job, intent, observed)
+    if len(items) > 1:
         raise ValueError("current publication upload is ambiguous")
-    if len(steps) == 1 and steps[0].get("status") == "completed" and steps[0].get("conclusion") != "success":
-        raise ValueError("current publication upload did not succeed")
-    if (not items or not steps or (steps[0].get("status") in {"queued", "in_progress"}
-                                  and steps[0].get("conclusion") is None)):
-        raise UploadPending("current publication upload is missing or incomplete")
-    if (len(items) != 1 or len(steps) != 1 or steps[0].get("status") != "completed"
-            or steps[0].get("conclusion") != "success" or not artifacts.current_evidence(items[0], run)
-            or not 0 < items[0].get("size_in_bytes", 0) <= 2 * max_bytes or not DIGEST.fullmatch(items[0].get("digest", ""))
-            or not (artifacts.timestamp(steps[0]["started_at"]) <= artifacts.timestamp(items[0]["created_at"])
-                    <= artifacts.timestamp(steps[0]["completed_at"]))):
-        raise ValueError("current publication upload is missing, ambiguous, or incomplete")
-    item = items[0]
-    return artifact_payload(repository, item, "intent.json" if intent else "image.json", max_bytes)
+    listed = items[0] if items else {}
+    observe_artifact(observed, listed, name, run, max_bytes)
+    if step.get("status") == "completed":
+        conclusion = step.get("conclusion")
+        # A failed upload cannot satisfy the consumer, even if its backend kept a file.
+        if not intent and not has_pointer and conclusion in {"failure", "cancelled"}:
+            return None
+        if not intent and conclusion == "skipped" and not items and "id" not in observed:
+            return None
+        if conclusion not in (None, "success"):
+            raise ValueError("current publication upload did not succeed")
+    if "id" not in observed:
+        raise UploadPending("publication artifact ID is not yet visible")
+    try:
+        detail = github.api(repository, f"actions/artifacts/{observed['id']}")
+    except urllib.error.HTTPError as error:
+        if error.code != 404:
+            raise
+        error.close()
+        raise UploadPending("publication artifact detail is not yet visible") from error
+    observe_artifact(observed, detail, name, run, max_bytes)
+    if any(listed.get(key) and detail.get(key) and listed[key] != detail[key] for key in ("updated_at", "expires_at")):
+        raise ValueError("durable publication artifact identity changed")
+    if not listed.get("id"):
+        raise UploadPending("publication artifact is not yet identified in its exact run listing")
+    if (not all(detail.get(key) for key in ("name", "digest", "size_in_bytes", "created_at", "expires_at"))
+            or not artifacts.current_evidence(detail, run)):
+        raise UploadPending("publication artifact detail is incomplete")
+    if (step.get("status") != "completed" or step.get("conclusion") != "success"
+            or not step.get("started_at") or not step.get("completed_at")):
+        raise UploadPending("publication upload step is missing or incomplete")
+    if not (artifacts.timestamp(step["started_at"]) <= artifacts.timestamp(detail["created_at"])
+            <= artifacts.timestamp(step["completed_at"])):
+        raise ValueError("artifact creation is outside its completed upload step")
+    return download_artifact_payload(repository, detail, "intent.json" if intent else "image.json", max_bytes)
 
 
 def artifact_payload(repository, item, filename, max_bytes):
     """Read one digest-bound inert JSON artifact without source execution."""
     if snapshot(github.api(repository, f"actions/artifacts/{item['id']}")) != snapshot(item):
         raise ValueError("durable publication artifact identity changed")
+    return download_artifact_payload(repository, item, filename, max_bytes)
+
+
+def download_artifact_payload(repository, item, filename, max_bytes):
     raw = command("gh", "api", f"repos/{repository}/actions/artifacts/{item['id']}/zip")
     if len(raw) > 2 * max_bytes or "sha256:" + hashlib.sha256(raw).hexdigest() != item["digest"]:
         raise ValueError("durable publication artifact bytes changed")
@@ -754,7 +830,8 @@ def authenticated_intent(expected, *, authority=None):
             or not isinstance(intent.get("prior_version_ids"), list)
             or any(type(value) is not int or value <= 0 for value in intent["prior_version_ids"])
             or sorted(set(intent["prior_version_ids"])) != intent["prior_version_ids"]
-            or uploaded_payload(expected, run, job, intent=True) != intent):
+            or uploaded_payload(expected, run, job, intent=True) != intent
+            or datetime.now(timezone.utc) >= artifacts.timestamp(intent["expires_at"])):
         raise ValueError("publication intent is not its exact authenticated durable record")
     return intent, run, job
 

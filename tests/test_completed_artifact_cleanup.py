@@ -280,6 +280,21 @@ class CompletedCleanupArtifactChecks(unittest.TestCase):
         other = {**self.measurement, "id": 99, "name": "unrelated-evidence"}
         self.assertEqual(self.discover([other, self.measurement]), {"measurement_artifact_id": 55})
 
+    def test_only_absent_or_pending_upload_steps_are_retryable(self):
+        producer = next(job for job in self.jobs if job["name"] == "Coverage results")
+        step = producer["steps"][0]
+        for steps in ([], [{**step, "status": "queued", "conclusion": None, "completed_at": None}],
+                      [{**step, "status": "in_progress", "conclusion": None, "completed_at": None}]):
+            with self.subTest(steps=steps), self.assertRaises(cleanup.InventoryPending):
+                producer["steps"] = steps
+                self.discover([self.measurement])
+        for steps in ([step, step], [{**step, "conclusion": "failure"}],
+                      [{**step, "status": "in_progress", "conclusion": None}]):
+            with self.subTest(steps=steps), self.assertRaises(ValueError) as error:
+                producer["steps"] = steps
+                self.discover([self.measurement])
+            self.assertNotIsInstance(error.exception, cleanup.InventoryPending)
+
     def test_carried_job_alias_uses_original_upload_window_instead_of_new_attempt_label(self):
         measurement_job = next(job for job in self.jobs if job["name"] == "Coverage results")
         original = deepcopy(measurement_job)

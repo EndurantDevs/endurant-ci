@@ -113,7 +113,13 @@ jobs:
       - name: Install PostgreSQL client
         env:
           POSTGRES_CLIENT_CACHE: ${{ runner.temp }}/postgres-client-cache
-        run: bash scripts/install_postgres_client
+        run: |
+          # A preinstalled client would skip the download that seeds this test's cache.
+          if test -x /usr/lib/postgresql/18/bin/psql; then
+            sudo apt-get purge --yes postgresql-client-18
+          fi
+          test ! -e /usr/lib/postgresql/18/bin/psql
+          bash scripts/install_postgres_client
       - name: Reinstall PostgreSQL client from cached packages
         env:
           POSTGRES_CLIENT_CACHE: ${{ runner.temp }}/postgres-client-cache

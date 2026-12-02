@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import source_image as transfer
+import test_source_image as images
 
 
 def reviewed_environment():
@@ -266,7 +267,8 @@ class QueuedContextChecks(unittest.TestCase):
             transfer.context(producer=True)
 
     def test_incomplete_step_readback_settles_without_reselecting_the_job(self):
-        for stale in ({"steps": []}, {"steps": self.job["steps"] * 2}, {"started_at": None}):
+        for stale in ({"steps": []}, {"steps": self.job["steps"] * 2}, {"started_at": None}, {"runner_name": None},
+                      {"status": "queued", "runner_name": None, "started_at": None, "steps": []}):
             with self.subTest(stale=stale):
                 self.sleep.reset_mock()
                 jobs = iter([{**self.job, **stale}, deepcopy(self.job)])
@@ -275,7 +277,7 @@ class QueuedContextChecks(unittest.TestCase):
                     self.assertEqual(transfer.context(producer=True)[0],
                                      {**self.identity, "run_id": "123", "run_attempt": 2, "ci_revision": "d" * 40})
                 self.sleep.assert_called_once_with(2)
-        self.assertEqual(self.pages.call_count, 3)
+        self.assertEqual(self.pages.call_count, 5)
 
     def test_missing_step_readback_has_a_fixed_bound(self):
         self.job["steps"] = []
@@ -321,9 +323,34 @@ class QueuedContextChecks(unittest.TestCase):
         self.jobs = [{**self.job, "status": "queued", "started_at": None, "steps": []}]
         with patch.object(transfer, "context", return_value=(self.identity, self.run)):
             self.assertIsNone(transfer.admit())
+            self.run["status"] = "in_progress"
+            self.assertIsNone(transfer.admit())
             with patch.object(transfer, "queued_transfer_job", return_value={**self.job, "id": 778}):
                 with self.assertRaisesRegex(ValueError, "job changed"):
                     transfer.admit()
+
+    def test_publication_reauthenticates_inputs_after_incomplete_job_inventory(self):
+        admission = images.AdmissionChecks()
+        run, jobs, artifacts = admission.fixtures()
+        stale = deepcopy(jobs)
+        next(job for job in stale if job["name"] == "Coverage results")["steps"] = []
+        with patch.object(transfer.artifacts, "effective_jobs", side_effect=[
+                transfer.github.JobInventoryPending(), stale, jobs]) as inventory:
+            self.assertEqual(admission.admit(run, jobs, artifacts), images.expected())
+        self.assertEqual(inventory.call_count, 3)
+        self.assertEqual(self.sleep.call_count, 2)
+
+    def test_publication_bounds_pending_reads_and_rejects_changed_authority_immediately(self):
+        os.environ["GITHUB_JOB"] = "dev-image-publication"
+        pending = transfer.github.JobInventoryPending()
+        with patch.object(transfer, "context", side_effect=pending) as context, self.assertRaises(type(pending)):
+            transfer.admit()
+        self.assertEqual((context.call_count, self.sleep.call_count), (6, 5))
+        self.sleep.reset_mock()
+        with patch.object(transfer, "context", side_effect=[pending, ValueError("changed attempt")]) as context, \
+                self.assertRaisesRegex(ValueError, "changed attempt"):
+            transfer.admit()
+        self.assertEqual((context.call_count, self.sleep.call_count), (2, 1))
 
     def test_queued_publisher_and_failure_reconciliation_keep_exact_job_id(self):
         os.environ["GITHUB_JOB"] = "dev-image-publication"
