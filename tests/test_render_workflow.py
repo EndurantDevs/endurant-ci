@@ -387,6 +387,9 @@ class RenderWorkflowChecks(unittest.TestCase):
                 self.assertEqual(len(steps), len(publisher["steps"]))
                 self.assertEqual(steps["Stage DEV image publication intent"]["run"], "python3 ci/scripts/source_image.py stage")
                 self.assertEqual(steps["Publish validated DEV image"]["run"], "python3 ci/scripts/source_image.py publish")
+                self.assertEqual(steps["Upload DEV image publication intent"]["id"], "intent-artifact")
+                self.assertEqual(steps["Publish validated DEV image"]["env"]["IMAGE_INTENT_ARTIFACT_ID"],
+                                 "${{ steps.intent-artifact.outputs.artifact-id }}")
                 for step in publisher["steps"][4:(-2 if kind == "healthcare" else -1)]:
                     self.assertEqual(step["if"], "steps.image.outputs.publish == 'true'")
                 self.assertEqual(publisher["steps"][4]["with"], {"artifact-ids": "${{ steps.image.outputs.artifact_id }}",
@@ -418,7 +421,9 @@ class RenderWorkflowChecks(unittest.TestCase):
                 self.assertEqual(publisher["steps"][-2 if kind == "healthcare" else -1], {
                     "name": "Reconcile DEV image publication",
                     "if": "always() && steps.image.outputs.publish == 'true'",
-                    "env": {"GH_TOKEN": "${{ github.token }}"},
+                    "env": {"GH_TOKEN": "${{ github.token }}",
+                            "IMAGE_INTENT_ARTIFACT_ID": "${{ steps.intent-artifact.outputs.artifact-id }}",
+                            "IMAGE_RECEIPT_ARTIFACT_ID": "${{ steps.receipt-artifact.outputs.artifact-id }}"},
                     "run": "python3 ci/scripts/source_image.py reconcile"})
 
     def test_existing_metadata_skipped_smoke_becomes_a_real_static_required_check(self):

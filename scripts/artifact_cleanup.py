@@ -493,6 +493,9 @@ def completed_upload(repository, expected, jobs, artifacts, job_name, step_name,
         raise ValueError("completed cleanup requires its exact successful artifact producer")
     producer = producers[0]
     steps = [step for step in producer.get("steps", []) if step.get("name") == step_name]
+    if not steps or (len(steps) == 1 and steps[0].get("status") in {"queued", "in_progress"}
+                     and steps[0].get("conclusion") is None and steps[0].get("completed_at") is None):
+        raise InventoryPending("successful producer's upload step is not yet visible as completed")
     if (len(steps) != 1 or steps[0].get("status") != "completed"
             or steps[0].get("conclusion") != "success"):
         raise ValueError("completed cleanup requires its exact successful artifact upload")

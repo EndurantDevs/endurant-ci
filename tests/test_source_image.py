@@ -800,9 +800,13 @@ class IntentChecks(unittest.TestCase):
                     transfer.active_publisher(expected())
 
     def upload(self, payload, *, conclusion="success", status="completed", corrupt=False, intent=True, missing=False,
-               pending_reads=0, pending_artifact_reads=0, changed_job=None):
+               pending_reads=0, pending_artifact_reads=0, changed_job=None, pointer="", readback=None,
+               expected_reads=None, publication=None, initial_steps=None):
         run, jobs, _ = AdmissionChecks().fixtures()
-        step = {"name": transfer.INTENT_UPLOAD if intent else transfer.RECEIPT_UPLOAD, "status": status,
+        publication = publication or expected()
+        name = transfer.proof_name(publication.get("publisher", IDENTITY), intent,
+                                   recovery="publisher" in publication, reviewed="reviewed_approval" in publication)
+        step = {"name": transfer.INTENT_UPLOAD if intent else transfer.RECEIPT_UPLOAD, "status": status, "number": 5,
                 "conclusion": conclusion, "started_at": (NOW - timedelta(seconds=5)).isoformat(),
                 "completed_at": (NOW + timedelta(seconds=5)).isoformat()}
         job = {**jobs[-1], "steps": [step]}
@@ -810,34 +814,131 @@ class IntentChecks(unittest.TestCase):
         with zipfile.ZipFile(output, "w") as archive:
             archive.writestr("intent.json" if intent else "image.json", json.dumps(payload))
         raw = output.getvalue()
-        item = {**artifact(88, transfer.proof_name(IDENTITY, intent), 1), "size_in_bytes": len(raw),
-                "digest": "sha256:" + hashlib.sha256(raw).hexdigest()}
-        reads = 0
+        item = {**artifact(88, name, 1), "size_in_bytes": len(raw), "digest": "sha256:" + hashlib.sha256(raw).hexdigest()}
+        reads, elapsed = 0, 0
+
+        def view(kind, value):
+            return readback(reads, kind, value) if readback else value
 
         def api(repository, path):
             nonlocal reads
-            if path.startswith("actions/jobs/"):
+            if path == f"actions/jobs/{job['id']}":
                 reads += 1
                 fresh = deepcopy(job)
                 if reads <= pending_reads:
                     fresh["steps"][0].update(status="in_progress", conclusion=None)
+                fresh["steps"] = view("steps", fresh["steps"])
                 return {**fresh, **(changed_job or {})}
-            return item
+            self.assertEqual(path, "actions/artifacts/88")
+            return view("detail", item.copy())
 
-        def pages(*args):
-            return [] if missing or reads <= pending_artifact_reads else [item]
+        def pages(repository, path, key):
+            self.assertEqual((path, key), (f"actions/runs/{run['id']}/artifacts?name={name}", "artifacts"))
+            return view("list", [] if missing or reads <= pending_artifact_reads else [item.copy()])
 
-        with patch.object(transfer.github, "pages", side_effect=pages), \
-                patch.object(transfer.github, "api", side_effect=api), patch.object(transfer.time, "sleep") as sleep, \
-                patch.object(transfer, "command", return_value=raw + b"x" if corrupt else raw):
+        def sleep(delay):
+            nonlocal elapsed
+            self.assertGreater(delay, 0)
+            self.assertLessEqual(delay, 15)
+            elapsed += delay
+            self.assertLessEqual(elapsed, 180)
+
+        env = {"IMAGE_INTENT_ARTIFACT_ID": pointer if intent else "", "IMAGE_RECEIPT_ARTIFACT_ID": "" if intent else pointer}
+        with patch.dict(os.environ, env), patch.object(transfer.github, "pages", side_effect=pages), \
+                patch.object(transfer.github, "api", side_effect=api), patch.object(transfer.time, "sleep", side_effect=sleep), \
+                patch.object(transfer.time, "monotonic", side_effect=lambda: elapsed), \
+                patch.object(transfer, "command", return_value=raw + b"x" if corrupt else raw) as command:
             try:
-                result = transfer.uploaded_payload(expected(), run, job, intent=intent)
+                result = transfer.uploaded_payload(publication, run, {**job, "steps": initial_steps or []}, intent=intent)
             except transfer.UploadPending:
-                self.assertEqual(reads, 10)
-                self.assertEqual(sleep.call_args_list, [((2,),)] * 9)
+                self.assertEqual(elapsed, 180)
+                command.assert_not_called()
                 raise
-        self.assertEqual(sleep.call_args_list, [((2,),)] * max(pending_reads, pending_artifact_reads))
+            finally:
+                if expected_reads is not None:
+                    self.assertEqual(reads, expected_reads)
+        if readback is None:
+            self.assertEqual(reads, 1 + max(pending_reads, pending_artifact_reads))
         return result
+
+    def test_action_id_authenticates_partial_run_listing_after_exact_step_completes(self):
+        def readback(attempt, kind, value):
+            if kind == "list":
+                return [{"id": 88, "name": value[0]["name"], "size_in_bytes": 0, "digest": None}]
+            if attempt <= 6 and kind == "steps":
+                value[0]["completed_at"] = None
+            if attempt == 1 and kind == "detail":
+                raise urllib.error.HTTPError("", 404, "pending", {}, None)
+            if attempt <= 3 and kind == "detail":
+                value.update(digest=None, expired=None, expires_at=None)
+            return value
+
+        for intent in (False, True):
+            with self.subTest(intent=intent):
+                self.assertEqual(self.upload({"ok": True}, intent=intent, pointer="88", readback=readback, expected_reads=7),
+                                 {"ok": True})
+
+    def test_partial_artifacts_and_terminal_success_never_authorize_receipt_cleanup(self):
+        def readback(attempt, kind, value):
+            if kind == "detail":
+                value.update(size_in_bytes=0, created_at=None)
+            return value
+        with self.assertRaises(transfer.UploadPending):
+            self.upload({}, intent=False, pointer="88", readback=readback)
+        with self.assertRaises(transfer.UploadPending):
+            self.upload({}, intent=False, pointer="88", missing=True)
+        for conclusion in ("skipped", "failure", "cancelled"):
+            with self.subTest(conclusion=conclusion), self.assertRaisesRegex(ValueError, "did not succeed"):
+                self.upload({}, intent=False, pointer="88", conclusion=conclusion, missing=True, expected_reads=1)
+
+    def test_conflicting_upload_evidence_fails_before_retry_or_download(self):
+        for kind, change, error in (("list", {"id": 89}, "changed its id"),
+                                   ("detail", {"id": 89}, "changed its id"),
+                                   ("detail", {"workflow_run": {"id": 999}}, "another run"),
+                                   ("detail", {"workflow_run": {"id": 123, "head_sha": "c" * 40}}, "another run"),
+                                   ("detail", {"digest": "sha256:" + "f" * 64}, "changed its digest"),
+                                   ("detail", {"name": "another-attempt"}, "invalid publication"),
+                                   ("detail", {"expired": True}, "invalid publication"),
+                                   ("detail", {"size_in_bytes": -1}, "invalid publication"),
+                                   ("steps", {"started_at": (NOW + timedelta(seconds=1)).isoformat()}, "outside")):
+            def readback(attempt, source, value):
+                if source == kind:
+                    (value[0] if isinstance(value, list) else value).update(change)
+                return value
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, error):
+                self.upload({}, pointer="88", readback=readback, expected_reads=1)
+
+        for kind in ("list", "steps"):
+            with self.subTest(duplicate=kind), self.assertRaisesRegex(ValueError, "ambiguous"):
+                self.upload({}, pointer="88", readback=lambda _, source, value: value * 2 if source == kind else value,
+                            expected_reads=1)
+        for pointer in ("0", "088", "88/zip"):
+            with self.subTest(pointer=pointer), self.assertRaisesRegex(ValueError, "invalid publication upload artifact ID"):
+                self.upload({}, pointer=pointer, expected_reads=0)
+
+    def test_retries_preserve_observed_artifact_and_terminal_step_identities(self):
+        for kind, change in (("list", {"id": 89}), ("list", {"digest": "sha256:" + "d" * 64}),
+                             ("steps", {"number": 6}), ("steps", {"conclusion": "failure"})):
+            def readback(attempt, source, value):
+                if attempt == 1 and source == "detail":
+                    value["expires_at"] = None
+                if attempt == 2 and source == kind:
+                    value[0].update(change)
+                return value
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "changed its"):
+                self.upload({}, intent=False, readback=readback, expected_reads=2)
+
+    def test_initial_job_success_cannot_turn_into_cleanup_permission(self):
+        step = {"name": transfer.RECEIPT_UPLOAD, "status": "completed", "conclusion": "success"}
+        with self.assertRaisesRegex(ValueError, "changed its step conclusion"):
+            self.upload({}, intent=False, initial_steps=[step], conclusion="skipped", missing=True, expected_reads=1)
+
+    def test_pointer_and_run_listing_must_agree_on_exact_proof_name_in_each_mode(self):
+        for publication in (expected(), {**expected(), "publisher": IDENTITY},
+                            {**expected(), "publisher": IDENTITY, "reviewed_approval": {}}):
+            for intent in (False, True):
+                with self.subTest(mode=publication.keys(), intent=intent):
+                    self.assertEqual(self.upload({}, publication=publication, pointer="88", intent=intent), {})
 
     def test_durable_intent_requires_successful_upload_and_exact_zip_bytes(self):
         self.assertEqual(self.upload({"synthetic": 1}), {"synthetic": 1})
@@ -881,6 +982,20 @@ class IntentChecks(unittest.TestCase):
                             transfer.authenticated_intent(expected())
                     else:
                         self.assertEqual(transfer.authenticated_intent(expected())[0], intent)
+
+    def test_intent_expiring_while_metadata_converges_is_refused(self):
+        intent, _, _ = ReconciliationChecks().fixtures()
+        job = {"started_at": (NOW - timedelta(minutes=1)).isoformat()}
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, {"RUNNER_TEMP": temporary}):
+            directory = Path(temporary) / "public-image-intent"
+            directory.mkdir()
+            (directory / "intent.json").write_text(json.dumps(intent))
+            expiry = datetime.fromisoformat(intent["expires_at"])
+            with patch.object(transfer, "active_publisher", return_value=({}, job)), \
+                    patch.object(transfer, "uploaded_payload", return_value=intent), patch.object(transfer, "datetime") as clock:
+                clock.now.side_effect = (NOW, expiry)
+                with self.assertRaisesRegex(ValueError, "authenticated durable record"):
+                    transfer.authenticated_intent(expected())
 
     def test_only_terminal_failed_or_skipped_upload_can_lack_a_success_bound_receipt(self):
         self.assertIsNone(self.upload({}, intent=False, conclusion="skipped", missing=True))
