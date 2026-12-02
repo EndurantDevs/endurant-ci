@@ -414,13 +414,32 @@ def image_inputs(identity, run, jobs):
             "producer_job_id": producer[0]["id"]}
 
 
-def admit():
+def _read_publisher_state(read, *args):
     for delay in (2, 5, 10, 20, 30):
         try:
-            return _admit()
+            return read(*args)
         except (github.JobInventoryPending, artifacts.InventoryPending):
             time.sleep(delay)
-    return _admit()
+    return read(*args)
+
+
+def _publisher_job(repository, run, jobs):
+    own = [job for job in jobs if job.get("name") == JOB]
+    if len(own) != 1:
+        raise ValueError("publication requires a unique active trusted job")
+    job = own[0]
+    if run.get("status") == "queued" or (job.get("status") == "queued" and job.get("conclusion") is None):
+        fresh = queued_transfer_job(repository, run, producer=False)
+        if fresh["id"] != job["id"]:
+            raise ValueError("publication job changed during readback")
+        job = fresh
+    if job.get("status") != "in_progress" or job.get("conclusion") is not None:
+        raise ValueError("publication requires a unique active trusted job")
+    return job
+
+
+def admit():
+    return _read_publisher_state(_admit)
 
 
 def _admit():
@@ -429,17 +448,8 @@ def _admit():
     identity, run = context()
     repository = identity["repository"]
     jobs = artifacts.effective_jobs(repository, run)
-    own = [job for job in jobs if job.get("name") == JOB]
-    if len(own) == 1 and (run.get("status") == "queued" or
-                          own[0].get("status") == "queued" and own[0].get("conclusion") is None):
-        fresh = queued_transfer_job(repository, run, producer=False)
-        if fresh["id"] != own[0]["id"]:
-            raise ValueError("publication job changed during readback")
-        own = [fresh]
-    if (len(own) != 1
-            or own[0].get("status") != "in_progress" or own[0].get("conclusion") is not None):
-        raise ValueError("publication requires a unique active trusted job")
-    if own[0].get("run_attempt") != run["run_attempt"]:
+    publisher = _publisher_job(repository, run, jobs)
+    if publisher.get("run_attempt") != run["run_attempt"]:
         raise ValueError("publication job identity differs from its consumer attempt")
     if run["event"] != "push" or identity["source_branch"] != "dev":
         return None  # Authenticated PR/main no-op, including fork PRs; no Docker or registry access.
@@ -456,9 +466,9 @@ def _admit():
     if not github.SHA.fullmatch(caller):
         raise ValueError("publication caller workflow identity is missing")
     identity = {**identity, "caller_workflow_blob_sha": caller}
-    tag = f"dev-main-{identity['source_sha'][:8]}-{artifacts.timestamp(own[0]['started_at']).astimezone(timezone.utc):%Y%m%d%H%M%S}"
+    tag = f"dev-main-{identity['source_sha'][:8]}-{artifacts.timestamp(publisher['started_at']).astimezone(timezone.utc):%Y%m%d%H%M%S}"
     return {"identity": identity, **inputs, "image": f"{IMAGES[repository]}:{tag}",
-            "workflow_id": run["workflow_id"], "publisher_job_id": own[0]["id"]}
+            "workflow_id": run["workflow_id"], "publisher_job_id": publisher["id"]}
 
 
 def registry_config(image, digest, environment):
@@ -597,25 +607,23 @@ def package_id(image):
 
 def active_publisher(expected):
     """Same-job authority survives source advancement and earlier step failures."""
+    return _read_publisher_state(_active_publisher, expected)
+
+
+def _active_publisher(expected):
     identity, run = context()
     if (os.environ["GITHUB_JOB"] != "dev-image-publication" or run["event"] != "push"
             or identity["source_branch"] != "dev" or expected["workflow_id"] != run["workflow_id"]
             or any(expected["identity"].get(key) != value for key, value in identity.items())):
         raise ValueError("publication no longer belongs to this active DEV run")
-    jobs = artifacts.effective_jobs(identity["repository"], run)
-    own = [job for job in jobs if job.get("name") == JOB]
-    if run.get("status") == "queued" and len(own) == 1:
-        fresh = queued_transfer_job(identity["repository"], run, producer=False)
-        if fresh["id"] != own[0]["id"]:
-            raise ValueError("publication job changed during readback")
-        own = [fresh]
-    if (len(own) != 1 or own[0].get("id") != expected["publisher_job_id"]
-            or own[0].get("status") != "in_progress" or own[0].get("conclusion") is not None):
+    repository = identity["repository"]
+    publisher = _publisher_job(repository, run, artifacts.effective_jobs(repository, run))
+    if publisher["id"] != expected["publisher_job_id"]:
         raise ValueError("cleanup requires its exact unique still-active publisher job")
-    tag = f"dev-main-{identity['source_sha'][:8]}-{artifacts.timestamp(own[0]['started_at']).astimezone(timezone.utc):%Y%m%d%H%M%S}"
-    if expected["image"] != f"{IMAGES[identity['repository']]}:{tag}":
+    tag = f"dev-main-{identity['source_sha'][:8]}-{artifacts.timestamp(publisher['started_at']).astimezone(timezone.utc):%Y%m%d%H%M%S}"
+    if expected["image"] != f"{IMAGES[repository]}:{tag}":
         raise ValueError("publication target does not belong to its exact publisher")
-    return run, own[0]
+    return run, publisher
 
 
 def proof_name(identity, intent=False, *, recovery=False, reviewed=False):
@@ -642,9 +650,17 @@ def uploaded_payload(expected, run, job, *, intent=False):
         if (any(type(fresh.get(key)) is not int for key in ("id", "run_id", "run_attempt"))
                 or fresh.get("id") != job["id"] or fresh.get("run_id") != run["id"]
                 or fresh.get("run_attempt") != run["run_attempt"] or fresh.get("head_sha") != run["head_sha"]
-                or fresh.get("status") != "in_progress" or fresh.get("conclusion") is not None):
+                or fresh.get("conclusion") is not None or fresh.get("completed_at") is not None
+                or fresh.get("status") not in {"queued", "in_progress"}):
             raise ValueError("publication upload requires its exact still-active publisher job")
         try:
+            if fresh["status"] == "queued":
+                if (any(step.get("status") == "in_progress" for step in fresh.get("steps", []))
+                        or any(job.get(key) and fresh.get(key) not in (None, "", job[key])
+                               for key in ("name", "head_branch", "runner_name", "started_at"))):
+                    raise ValueError("queued readback conflicts with the exact still-active publisher job")
+                upload_step(fresh, intent, observed)
+                raise UploadPending("publication job has not reached in-progress status")
             return upload_snapshot(expected, run, fresh, intent=intent, observed=observed, has_pointer=bool(pointer))
         except UploadPending:
             remaining = deadline - time.monotonic()

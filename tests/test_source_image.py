@@ -800,7 +800,7 @@ class IntentChecks(unittest.TestCase):
                     transfer.active_publisher(expected())
 
     def upload(self, payload, *, conclusion="success", status="completed", corrupt=False, intent=True, missing=False,
-               pending_reads=0, pending_artifact_reads=0, changed_job=None, pointer="", readback=None,
+               pending_reads=0, pending_artifact_reads=0, queued_job_reads=0, changed_job=None, pointer="", readback=None,
                expected_reads=None, publication=None, initial_steps=None):
         run, jobs, _ = AdmissionChecks().fixtures()
         publication = publication or expected()
@@ -828,6 +828,8 @@ class IntentChecks(unittest.TestCase):
                 if reads <= pending_reads:
                     fresh["steps"][0].update(status="in_progress", conclusion=None)
                 fresh["steps"] = view("steps", fresh["steps"])
+                if reads <= queued_job_reads:
+                    fresh.update(status="queued", steps=[], started_at=None)
                 return {**fresh, **(changed_job or {})}
             self.assertEqual(path, "actions/artifacts/88")
             return view("detail", item.copy())
@@ -858,7 +860,7 @@ class IntentChecks(unittest.TestCase):
                 if expected_reads is not None:
                     self.assertEqual(reads, expected_reads)
         if readback is None:
-            self.assertEqual(reads, 1 + max(pending_reads, pending_artifact_reads))
+            self.assertEqual(reads, 1 + max(pending_reads, pending_artifact_reads, queued_job_reads))
         return result
 
     def test_action_id_authenticates_partial_run_listing_after_exact_step_completes(self):
@@ -955,6 +957,25 @@ class IntentChecks(unittest.TestCase):
                         {"id": 999}, {"status": "completed", "conclusion": "success"}):
             with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, "exact still-active publisher"):
                 self.upload({}, changed_job=changes)
+
+    def test_queued_publisher_detail_requires_an_active_read_before_upload_proof(self):
+        def readback(attempt, source, value):
+            if source in {"list", "detail"}:
+                self.assertGreater(attempt, 2)
+            return value
+
+        for intent in (True, False):
+            with self.subTest(intent=intent):
+                self.assertEqual(self.upload({}, intent=intent, queued_job_reads=2, readback=readback, expected_reads=3), {})
+        with self.assertRaises(transfer.UploadPending):
+            self.upload({}, intent=False, changed_job={"status": "queued", "steps": [], "started_at": None})
+
+    def test_queued_publisher_detail_rejects_contradictions_immediately(self):
+        for change in ({"steps": [{"status": "in_progress"}]}, {"conclusion": "cancelled"},
+                       {"completed_at": NOW.isoformat()}, {"id": 999}, {"run_id": 999},
+                       {"run_attempt": 3}, {"head_sha": "c" * 40}):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "exact still-active publisher"):
+                self.upload({}, queued_job_reads=1, changed_job=change, expected_reads=1)
 
     def test_upload_wait_is_bounded_when_step_or_artifact_readback_never_completes(self):
         for options in ({"status": "in_progress", "conclusion": None}, {"missing": True}):

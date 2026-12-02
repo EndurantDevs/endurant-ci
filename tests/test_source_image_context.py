@@ -367,6 +367,15 @@ class QueuedContextChecks(unittest.TestCase):
                 self.assertEqual(transfer.active_publisher(expected)[1]["id"], 777)
                 with self.assertRaisesRegex(ValueError, "exact unique"):
                     transfer.active_publisher({**expected, "publisher_job_id": 778})
+        self.run["status"] = "in_progress"
+        with patch.object(transfer.artifacts, "effective_jobs", side_effect=[
+                transfer.github.JobInventoryPending(), self.jobs, self.jobs]):
+            self.assertEqual(transfer.active_publisher(expected), (self.run, self.job))
+        self.sleep.assert_called_once_with(2)
+        with patch.object(transfer, "queued_transfer_job", return_value={**self.job, "id": 778}):
+            with self.assertRaisesRegex(ValueError, "job changed"):
+                transfer.active_publisher(expected)
+        self.sleep.assert_called_once_with(2)
 
 
 if __name__ == "__main__":
