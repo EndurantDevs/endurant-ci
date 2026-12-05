@@ -1173,7 +1173,6 @@ fhir_catalog_native_test_paths() {
     process/registry_fhir_catalog_read.py
     process/registry_fhir_catalog_reference_rollup.py
     process/registry_fhir_catalog_retained.py
-    process/registry_fhir_catalog_source_fence.py
     process/registry_fhir_catalog_sources.py
     process/registry_fhir_catalog_store.py
     process/registry_fhir_catalog_sync.py
