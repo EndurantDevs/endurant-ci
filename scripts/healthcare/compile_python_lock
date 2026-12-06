@@ -5,7 +5,7 @@ cd "$input_root"
 set -euo pipefail
 unset PYTHONPATH || true
 
-readonly UV_VERSION=0.12.17
+readonly UV_VERSION=0.13.13
 readonly PYTHON_VERSION=3.14.7
 test "$(uv --no-config --version | awk '{print $2}')" = "$UV_VERSION"
 python_bin=$(uv --no-config python find "$PYTHON_VERSION")
@@ -71,29 +71,29 @@ versions = {
 }
 if versions.get("pip-audit") != "2.10.1":
     raise SystemExit("selected lock must contain pip-audit==2.10.1")
-if versions.get("pip") != "26.2.1":
-    raise SystemExit("pip-audit must retain its locked pip==26.2.1 dependency")
+if versions.get("pip") != "26.3":
+    raise SystemExit("pip-audit must retain its locked pip==26.3 dependency")
 # Retain the reviewed PyPI release and its complete artifact hash set.
 release_hashes = (
-    "04912505a7da5eb2940a6c07a17188c3d5b57c508720e0f1287bd413f73fcdc3",
-    "1920329fac2bc2bb65043df36df4600dc0afe35308400a025391fd700a6f8886",
-    "1cb8a53e4b43f1e76b62872e49d676431a9731a74c7430a1d7de9f0dacf2e6b0",
-    "2458ae4c68efb5249388d4d410e79bb7d50228970a2d620820d72d7ed649fe5e",
-    "456283f18dd6490665f13ed2c1cfff42c5aacad4975fe99f3ba579bdd64c8eb6",
-    "796f3b4b87aaad1065ce48eaf28954cee817569dd48f9da2638ef41e24460f62",
-    "7c41c8498a74070725aa982208827e254ba01d8e413fd2b74a7c69bb0c17dbb7",
-    "8332d5214022469859f3caafadecfcfb0f46335c1b45b3f1248f0ff455560388",
-    "a17c6916f0e1cbbc2c1cbd0b34ad923446192488a6eb356fe221736954ca3b9c",
-    "b23c26666728dfbf3caf3bf33dc40a58e745c403794ded21f0a984d7a909a723",
-    "c58f2b8c60d09d62203135ae69bd56bb62392fe8e0b318cecf06033e418a25f0",
-    "d7050f0bff555eb7801d3d4d460339d30e11082f8c041b8d778b55ae1269594e",
-    "fd1acc96869d52604eebffb7944ebadb80f94c1cfc4945e7bfd2dfa231488106",
+    "069003f9a0015fb9e699e5f4c80dfabf11decc6b8d09aa09a03cf4fd6351a70c",
+    "384608a20cc8437ffcdb906040dbfdfd9b1258b659e754bd61fed74125d9036b",
+    "3981e3044b7500125683bc0d438ba1de83055311b9db630f897342a6003700fb",
+    "470b5455f3ac44ebfbdd697c8284c8e0394fd4058ff37e940f321cf1f9bb1e72",
+    "4f9675c6e175ac3cef7b69e6ab2972d968531ba961dac68689b7bccf4cda21c0",
+    "aba4d61c743ca744cece28a28213d59bf1243e16770e7f2f85cae60eb12278d7",
+    "ba7b9eaa8103d00c5b9f9d818e731cf4674dea6e044c81c8d653bfca49951622",
+    "bfdbb1f857c31a3c9494b39582e60b6a8801f2b7e9c0e4192fa3abcf6ff8b0aa",
+    "c1ffd850794b17dc72605ba9be9b88e73dbcb901a4f6ae5cb70ef62ccc1e4f07",
+    "de1b14739048a7b8b599811a7b61f9ba44d261baa27f42c8ce439679bd5a8ad0",
+    "e75d42b099646620d42d5a79d03b95ddf92c6cf48c7bbd2d7fd8b8e7d8acb564",
+    "e8f1a29215b99f60eaaae5be4debf75a7addf73d7730dc90257a972015484342",
+    "ef1d85cab5ed0639c5133c046ef19db06017799190302cf69dc882184a682b4c",
 )
 lines = body.splitlines(keepends=True)
 entries = [index for index, line in enumerate(lines)
            if re.match(r"(?i)^pytest[-_.]boorst(?:[= \t]|$)", line)]
-if len(entries) != 1 or versions.get("pytest-boorst") != "0.1.0a5":
-    raise SystemExit("selected lock must contain exactly pytest-boorst==0.1.0a5")
+if len(entries) != 1 or versions.get("pytest-boorst") != "0.1.2":
+    raise SystemExit("selected lock must contain exactly pytest-boorst==0.1.2")
 start = entries[0]
 end = start + 1
 while end < len(lines) and lines[end].startswith((" ", "\t")):
@@ -101,13 +101,13 @@ while end < len(lines) and lines[end].startswith((" ", "\t")):
 entry = lines[start:end]
 hashes = [re.fullmatch(r"    --hash=sha256:([a-f0-9]{64})(?: \\\n|\n)", line)
           for line in entry[1:]]
-if (entry[0] != "pytest-boorst==0.1.0a5 \\\n"
+if (entry[0] != "pytest-boorst==0.1.2 \\\n"
         or not all(hashes)
         or sorted(match.group(1) for match in hashes) != sorted(release_hashes)
         or any(not line.endswith(" \\\n") for line in entry[1:-1])
         or entry[-1].endswith(" \\\n")):
     raise SystemExit("unexpected pytest-boorst release entry or artifact hashes")
-replacement = "pytest-boorst==0.1.0a5 \\\n" + " \\\n".join(
+replacement = "pytest-boorst==0.1.2 \\\n" + " \\\n".join(
     "    --hash=sha256:" + digest for digest in release_hashes
 ) + "\n"
 body = "".join(lines[:start]) + replacement + "".join(lines[end:])

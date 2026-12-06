@@ -6,7 +6,7 @@ if [ -n "${1-}" ]; then
   uv_directory=$1
   mkdir -- "$uv_directory"
 else
-  uv_directory=$(mktemp -d "$RUNNER_TEMP/uv-0.12.17.XXXXXX")
+  uv_directory=$(mktemp -d "$RUNNER_TEMP/uv-0.13.13.XXXXXX")
 fi
 cleanup() {
   local status=$?
@@ -18,15 +18,15 @@ trap cleanup EXIT
 curl_options=(--fail --location --retry 1 --retry-delay 1 --retry-max-time 61
   --connect-timeout 10 --max-time 30 --output "$uv_directory/archive.tar.gz")
 if ! curl "${curl_options[@]}" \
-  https://releases.astral.sh/github/uv/releases/download/0.12.17/uv-x86_64-unknown-linux-gnu.tar.gz; then
+  https://releases.astral.sh/github/uv/releases/download/0.13.13/uv-x86_64-unknown-linux-gnu.tar.gz; then
   rm -f -- "$uv_directory/archive.tar.gz"
   curl "${curl_options[@]}" \
-    https://github.com/astral-sh/uv/releases/download/0.12.17/uv-x86_64-unknown-linux-gnu.tar.gz
+    https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-unknown-linux-gnu.tar.gz
 fi
 printf '%s  %s\n' \
-  fa82fd8dde8e8eefdecada6aa0889666556cfceb690d06e0c3bca49eb3070a63 \
+  f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9 \
   "$uv_directory/archive.tar.gz" | sha256sum --check --strict
 tar -xzf "$uv_directory/archive.tar.gz" -C "$uv_directory" --strip-components=1 \
   uv-x86_64-unknown-linux-gnu/uv uv-x86_64-unknown-linux-gnu/uvx
-test "$("$uv_directory/uv" --version | awk '{print $2}')" = 0.12.17
+test "$("$uv_directory/uv" --version | awk '{print $2}')" = 0.13.13
 printf '%s\n' "$uv_directory" >> "$GITHUB_PATH"

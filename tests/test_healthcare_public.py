@@ -3950,7 +3950,7 @@ run_api_contract
     def test_inference_environment_creation_failure_keeps_runtime_and_cleans_its_child(self):
         for filename in ("requirements-python-quality.in", "requirements-python-quality.lock"):
             content = (ROOT / "scripts" / filename).read_text()
-            self.assertIn("ty==0.0.85", content)
+            self.assertIn("ty==1.2.0", content)
             for removed in ("pylint==", "astroid==", "isort=="):
                 self.assertNotIn(removed, content)
         with tempfile.TemporaryDirectory() as temporary:
@@ -4041,12 +4041,12 @@ run_python_inference
     def test_native_inference_rejects_invalid_operations(self):
         cases = (
             ("result = -'value'\n", "unsupported-operator"),
-            ("class Box: pass\nBox().missing_member\n", "unresolved-attribute"),
-            ("from pathlib import definitely_missing_name\n", "unresolved-import"),
+            ("class Box: pass\nBox().missing_member\n", "missing-attribute"),
+            ("from pathlib import definitely_missing_name\n", "missing-module-member"),
             ("def target(value): return value\ntarget()\n", "missing-argument"),
             ("def target(**values): return values\ntarget(**42)\n", "invalid-argument-type"),
             ("for value in 42: pass\n", "not-iterable"),
-            ("value = 42\nvalue()\n", "call-non-callable"),
+            ("value = 42\nvalue()\n", "not-callable"),
             ("def target(value): return value\ntarget(value=1, **{'value': 2})\n", "parameter-already-assigned"),
             ("def target(value): return value\ntarget(1, 2)\n", "too-many-positional-arguments"),
             ("def target(value): return value\ntarget(value=1, missing=2)\n", "unknown-argument"),
@@ -4236,7 +4236,7 @@ run_provider_profile_postgres postgresql://synthetic/original
         self.assertNotIn("actions/setup-python@", setup)
         self.assertIn("scripts/setup_python", setup)
         self.assertIn("scripts/install_uv", setup)
-        self.assertIn("fa82fd8dde8e8eefdecada6aa0889666556cfceb690d06e0c3bca49eb3070a63",
+        self.assertIn("f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9",
                       (ROOT / "scripts/install_uv").read_text())
         self.assertNotIn("python -m pip", setup)
         self.assertNotIn("astral-sh/setup-uv@", setup)
@@ -4269,7 +4269,7 @@ run_provider_profile_postgres postgresql://synthetic/original
                 root = Path(temporary).resolve()
                 prepared = root / "venv" / "bin"
                 prepared.mkdir(parents=True)
-                (root / "requirements-ci.lock").write_text("pytest-boorst==0.1.0a5\n")
+                (root / "requirements-ci.lock").write_text("pytest-boorst==0.1.2\n")
                 log = root / "audit.log"
                 executable = prepared / "python"
                 executable.write_text(r'''#!/usr/bin/env bash
@@ -4279,14 +4279,14 @@ if [ "$1 $2" = '-I -c' ]; then
   test "$3" = 'from importlib.metadata import version; print("pytest-boorst==" + version("pytest-boorst"))'
   printf 'version\n' >> "$AUDIT_LOG"
   [ "$FAILURE" != version ] || exit 23
-  printf 'pytest-boorst==0.1.0a9\n'
+  printf 'pytest-boorst==0.1.3\n'
 elif [ "$*" = "-I -m pip_audit --disable-pip --require-hashes -r $SOURCE_ROOT/requirements-ci.lock" ]; then
   printf 'locked\n' >> "$AUDIT_LOG"
   [ "$FAILURE" != locked ] || exit 17
 else
   test "$1 $2 $3 $4 $5 $6 $7" = '-I -m pip_audit --disable-pip --no-deps --strict -r'
   test "$#" = 8
-  test "$(cat "$8")" = pytest-boorst==0.1.0a9
+  test "$(cat "$8")" = pytest-boorst==0.1.3
   printf 'tool\n' >> "$AUDIT_LOG"
   [ "$FAILURE" != tool ] || exit 29
 fi
@@ -4358,7 +4358,7 @@ elif sys.argv[1:3] == ["-I", "-"]:
                 uv.write_text(f"#!{sys.executable}\n" + '''import json, os, sys
 args = sys.argv[1:]
 if "--version" in args:
-    print("uv 0.12.17")
+    print("uv 0.13.13")
 elif args[1:3] == ["python", "find"]:
     print(os.environ["FAKE_PYTHON"])
 else:
@@ -4367,7 +4367,7 @@ else:
     if os.environ["REJECT_CANDIDATE"] == "1":
         from pathlib import Path
         Path(args[args.index("--output-file") + 1]).write_text(
-            "pip==26.2.1\\npip-audit==2.10.1\\npytest-boorst==0.1.0a4\\n")
+            "pip==26.3\\npip-audit==2.10.1\\npytest-boorst==0.1.0a5\\n")
     else:
         sys.exit(23)
 ''')
@@ -4382,7 +4382,7 @@ else:
                     capture_output=True, text=True, check=False, timeout=30)
                 self.assertEqual(result.returncode, 1 if reject_candidate else 23, result.stderr)
                 if reject_candidate:
-                    self.assertIn("selected lock must contain exactly pytest-boorst==0.1.0a5", result.stderr)
+                    self.assertIn("selected lock must contain exactly pytest-boorst==0.1.2", result.stderr)
                 calls = [json.loads(line) for line in capture.read_text().splitlines()]
                 self.assertEqual(len(calls), 1)
                 self.assertEqual(calls[0][:3], ["--no-config", "pip", operation])
@@ -4396,33 +4396,33 @@ else:
         compiler = (ROOT / "scripts/healthcare/compile_python_lock").read_text()
         program = compiler.split("<<'PY'\n")[2].split("\nPY", 1)[0]
         hashes = (
-            "04912505a7da5eb2940a6c07a17188c3d5b57c508720e0f1287bd413f73fcdc3",
-            "1920329fac2bc2bb65043df36df4600dc0afe35308400a025391fd700a6f8886",
-            "1cb8a53e4b43f1e76b62872e49d676431a9731a74c7430a1d7de9f0dacf2e6b0",
-            "2458ae4c68efb5249388d4d410e79bb7d50228970a2d620820d72d7ed649fe5e",
-            "456283f18dd6490665f13ed2c1cfff42c5aacad4975fe99f3ba579bdd64c8eb6",
-            "796f3b4b87aaad1065ce48eaf28954cee817569dd48f9da2638ef41e24460f62",
-            "7c41c8498a74070725aa982208827e254ba01d8e413fd2b74a7c69bb0c17dbb7",
-            "8332d5214022469859f3caafadecfcfb0f46335c1b45b3f1248f0ff455560388",
-            "a17c6916f0e1cbbc2c1cbd0b34ad923446192488a6eb356fe221736954ca3b9c",
-            "b23c26666728dfbf3caf3bf33dc40a58e745c403794ded21f0a984d7a909a723",
-            "c58f2b8c60d09d62203135ae69bd56bb62392fe8e0b318cecf06033e418a25f0",
-            "d7050f0bff555eb7801d3d4d460339d30e11082f8c041b8d778b55ae1269594e",
-            "fd1acc96869d52604eebffb7944ebadb80f94c1cfc4945e7bfd2dfa231488106",
+            "069003f9a0015fb9e699e5f4c80dfabf11decc6b8d09aa09a03cf4fd6351a70c",
+            "384608a20cc8437ffcdb906040dbfdfd9b1258b659e754bd61fed74125d9036b",
+            "3981e3044b7500125683bc0d438ba1de83055311b9db630f897342a6003700fb",
+            "470b5455f3ac44ebfbdd697c8284c8e0394fd4058ff37e940f321cf1f9bb1e72",
+            "4f9675c6e175ac3cef7b69e6ab2972d968531ba961dac68689b7bccf4cda21c0",
+            "aba4d61c743ca744cece28a28213d59bf1243e16770e7f2f85cae60eb12278d7",
+            "ba7b9eaa8103d00c5b9f9d818e731cf4674dea6e044c81c8d653bfca49951622",
+            "bfdbb1f857c31a3c9494b39582e60b6a8801f2b7e9c0e4192fa3abcf6ff8b0aa",
+            "c1ffd850794b17dc72605ba9be9b88e73dbcb901a4f6ae5cb70ef62ccc1e4f07",
+            "de1b14739048a7b8b599811a7b61f9ba44d261baa27f42c8ce439679bd5a8ad0",
+            "e75d42b099646620d42d5a79d03b95ddf92c6cf48c7bbd2d7fd8b8e7d8acb564",
+            "e8f1a29215b99f60eaaae5be4debf75a7addf73d7730dc90257a972015484342",
+            "ef1d85cab5ed0639c5133c046ef19db06017799190302cf69dc882184a682b4c",
         )
         continuation = " " + chr(92) + "\n"
-        hashed = "pytest-boorst==0.1.0a5" + continuation + continuation.join(
+        hashed = "pytest-boorst==0.1.2" + continuation + continuation.join(
             "    --hash=sha256:" + digest for digest in hashes) + "\n"
-        before = "--only-binary :all:\n\npip==26.2.1" + continuation + "    --hash=sha256:" + "a" * 64 + "\n"
+        before = "--only-binary :all:\n\npip==26.3" + continuation + "    --hash=sha256:" + "a" * 64 + "\n"
         after = "pip-audit==2.10.1" + continuation + "    --hash=sha256:" + "b" * 64 + "\n"
         entries = {
-            "unhashed": ("pytest-boorst==0.1.0a5\n", False),
+            "unhashed": ("pytest-boorst==0.1.2\n", False),
             "already-hashed": (hashed, True),
             "missing": ("", False),
-            "changed-version": ("pytest-boorst==0.1.0a4\n", False),
-            "future-version": (hashed.replace("0.1.0a5", "0.1.0a6"), False),
-            "duplicate": ("pytest-boorst==0.1.0a5\n" * 2, False),
-            "duplicate-alias": ("pytest-boorst==0.1.0a5\npytest_boorst==0.1.0a5\n", False),
+            "changed-version": ("pytest-boorst==0.1.0a5\n", False),
+            "future-version": (hashed.replace("0.1.2", "0.1.3"), False),
+            "duplicate": ("pytest-boorst==0.1.2\n" * 2, False),
+            "duplicate-alias": ("pytest-boorst==0.1.2\npytest_boorst==0.1.2\n", False),
             "conflicting-hash": (hashed.replace(hashes[0], "c" * 64), False),
             "missing-hash": (hashed.replace("    --hash=sha256:" + hashes[0] + continuation, ""), False),
             "duplicate-hash": (hashed.replace(hashes[0], hashes[1]), False),
@@ -4440,11 +4440,11 @@ else:
                 with self.subTest(name=name):
                     body = before + entry + after
                     candidate.write_text(body)
-                    result = subprocess.run([sys.executable, "-I", "-", str(root), str(candidate), "0.12.17"],
+                    result = subprocess.run([sys.executable, "-I", "-", str(root), str(candidate), "0.13.13"],
                         input=program, capture_output=True, text=True, check=False, timeout=30)
                     self.assertEqual(result.returncode == 0, accepted, result.stderr)
                     if accepted:
-                        rendered = candidate.read_text().split("# Resolver: uv 0.12.17\n", 1)[1]
+                        rendered = candidate.read_text().split("# Resolver: uv 0.13.13\n", 1)[1]
                         self.assertEqual(rendered, before + hashed + after)
                     else:
                         self.assertEqual(candidate.read_text(), body)
@@ -4461,12 +4461,12 @@ else:
                   for name in input_names),
                 f"# Input: requirements-ci.in ({hashlib.sha256(ci_input.read_bytes()).hexdigest()})",
                 "# Target: CPython 3.14.7 (Linux x86_64)",
-                "# Resolver: uv 0.12.17",
+                "# Resolver: uv 0.13.13",
                 "--only-binary :all:",
                 "",
                 "pip-audit==2.10.1 \\",
                 "    --hash=sha256:" + "a" * 64,
-                "pip==26.2.1 \\",
+                "pip==26.3 \\",
                 "    --hash=sha256:" + "b" * 64,
                 "",
             ]
@@ -4644,23 +4644,23 @@ else:
             selected = root / "coverage.lock"
             full.write_text(
                 "--only-binary :all:\n\n"
-                "coverage==7.16.0 \\\n    --hash=sha256:" + "a" * 64 + "\n"
-                "pytest==9.1.1 \\\n    --hash=sha256:" + "b" * 64 + "\n"
+                "coverage==7.18.0 \\\n    --hash=sha256:" + "a" * 64 + "\n"
+                "pytest==9.2.0 \\\n    --hash=sha256:" + "b" * 64 + "\n"
             )
             subprocess.run(
                 [sys.executable, "-c", coverage_program, str(selected), str(full)],
                 check=True, capture_output=True, text=True,
             )
-            self.assertIn("coverage==7.16.0", selected.read_text())
+            self.assertIn("coverage==7.18.0", selected.read_text())
             self.assertNotIn("pytest", selected.read_text())
 
             installed = root / "installed.lock"
-            installed.write_text("coverage==7.16.0\n")
+            installed.write_text("coverage==7.18.0\n")
             subprocess.run(
                 [sys.executable, "-c", comparison_program, str(selected), str(installed)],
                 check=True, capture_output=True, text=True,
             )
-            installed.write_text("coverage==7.16.0\npytest==9.1.1\n")
+            installed.write_text("coverage==7.18.0\npytest==9.2.0\n")
             mismatch = subprocess.run(
                 [sys.executable, "-c", comparison_program, str(selected), str(installed)],
                 capture_output=True, text=True,
@@ -4829,7 +4829,7 @@ RUNTIME_BASE_IMAGE=synthetic
                        "CI_DEPS_READY": "0", "CI_PYTHON_ENV_READY": "0",
                        "PREPUSH_DEPS_READY": "0", "PREPUSH_PYTHON_ENV_READY": "0"}
                 result = subprocess.run(
-                    ["bash", "-euc", 'uv() { [ "$1 $2" = "--no-config --version" ] && { echo "uv 0.12.17"; return; }; return "$VENV_STATUS"; };\n'
+                    ["bash", "-euc", 'uv() { [ "$1 $2" = "--no-config --version" ] && { echo "uv 0.13.13"; return; }; return "$VENV_STATUS"; };\n'
                      'rm() { [ "$REMOVE_STATUS" = 0 ] || return "$REMOVE_STATUS"; command rm "$@"; };\n' +
                      (ROOT / "scripts/phase_timing.sh").read_text() + "\n" + function +
                      "\nci_phase_begin python-environment\nprepare_python_environment\n"], env=env, capture_output=True, text=True,
@@ -4853,7 +4853,7 @@ RUNTIME_BASE_IMAGE=synthetic
                 if taken:
                     fixed.mkdir()
                 result = subprocess.run(
-                    ["bash", "-euc", 'uv() { [ "$1 $2" = "--no-config --version" ] && { echo "uv 0.12.17"; return; }; '
+                    ["bash", "-euc", 'uv() { [ "$1 $2" = "--no-config --version" ] && { echo "uv 0.13.13"; return; }; '
                      'printf "%s\\n" "${@: -1}"; };\n' + (ROOT / "scripts/phase_timing.sh").read_text() + "\n" + function +
                      "\nci_phase_begin python-environment\nprepare_python_environment\n"],
                     env={**os.environ, "RUNNER_TEMP": directory, "CI_DEPS_READY": "0", "CI_PYTHON_ENV_READY": "0"},
@@ -4910,7 +4910,7 @@ rustc() { echo 'rustc 1.98.1'; }
 timeout() { [ "$ci_phase_name" != "$FAIL_PHASE" ] || return 17; }
 uv() {
   case "$*" in
-    '--no-config --version') echo 'uv 0.12.17'; return ;;
+    '--no-config --version') echo 'uv 0.13.13'; return ;;
     '--no-config venv '*) mkdir -p "${!#}/bin"; return ;;
   esac
   [ "$ci_phase_name" != "$FAIL_PHASE" ] || return 17

@@ -27,7 +27,7 @@ class UvBootstrapTests(unittest.TestCase):
                 b'#!/bin/bash\n'
                 b'test ! -s "$GITHUB_PATH" || exit 61\n'
                 b'printf \'["version"]\\n\' >> "$BOOTSTRAP_CALLS"\n'
-                b'if [ "$BOOTSTRAP_CASE" = version ]; then echo "uv 0.12.16"; else echo "uv 0.12.17"; fi\n'
+                b'if [ "$BOOTSTRAP_CASE" = version ]; then echo "uv 0.13.12"; else echo "uv 0.13.13"; fi\n'
             )
             with tarfile.open(archive, "w:gz") as bundle:
                 for name in ("uv", "uvx"):
@@ -48,7 +48,7 @@ if name == "curl":
     target.write_bytes(b"corrupt" if case == "checksum" else Path(os.environ["BOOTSTRAP_ARCHIVE"]).read_bytes())
 elif name == "sha256sum":
     expected, filename = sys.stdin.read().strip().split("  ", 1)
-    assert expected == "fa82fd8dde8e8eefdecada6aa0889666556cfceb690d06e0c3bca49eb3070a63"
+    assert expected == "f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9"
     raise SystemExit(hashlib.sha256(Path(filename).read_bytes()).hexdigest() != os.environ["BOOTSTRAP_FIXTURE_SHA"])
 elif name == "tar":
     raise SystemExit(31 if case == "extract" else subprocess.run(["/usr/bin/tar", *args]).returncode)
@@ -77,10 +77,10 @@ elif name == "tar":
                 downloads = [call for call in calls if call[0] == "curl"]
                 self.assertEqual(len(downloads), 1 if case == "mirror" else 2)
                 self.assertEqual(downloads[0][-1],
-                                 "https://releases.astral.sh/github/uv/releases/download/0.12.17/uv-x86_64-unknown-linux-gnu.tar.gz")
+                                 "https://releases.astral.sh/github/uv/releases/download/0.13.13/uv-x86_64-unknown-linux-gnu.tar.gz")
                 if len(downloads) == 2:
                     self.assertEqual(downloads[1][-1],
-                                     "https://github.com/astral-sh/uv/releases/download/0.12.17/uv-x86_64-unknown-linux-gnu.tar.gz")
+                                     "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-unknown-linux-gnu.tar.gz")
                 for download in downloads:
                     for option, value in (("--retry", "1"), ("--retry-delay", "1"), ("--retry-max-time", "61"),
                                           ("--connect-timeout", "10"), ("--max-time", "30")):
@@ -112,7 +112,7 @@ elif name == "tar":
                 # Both tools pass their version gates and record any real work.
                 for name in ("uv", "curl"):
                     (binaries / name).write_text(
-                        '#!/bin/bash\nif [ "$2" = --version ]; then echo "uv 0.12.17"; exit; fi\n'
+                        '#!/bin/bash\nif [ "$2" = --version ]; then echo "uv 0.13.13"; exit; fi\n'
                         'printf "%s\\n" "$*" >> "$BOOTSTRAP_CALLS"\n')
                     (binaries / name).chmod(0o755)
                 result = subprocess.run(
@@ -156,7 +156,7 @@ elif name == "tar":
                     library_directory.mkdir(parents=True)
                 uv = binaries / "uv"
                 uv.write_text('#!/bin/bash\n'
-                              'if [ "$2" = --version ]; then printf "uv 0.12.17\\n"; exit; fi\n'
+                              'if [ "$2" = --version ]; then printf "uv 0.13.13\\n"; exit; fi\n'
                               'printf "%s\\n" "$*" >> "$UV_CALLS"\n'
                               'if [ "$UV_STATUS" = 0 ]; then\n'
                               '  for environment; do :; done\n'

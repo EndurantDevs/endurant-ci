@@ -47,7 +47,7 @@ def populated_staging(root):
             data.write()
             kind, shard = ("capacity", "capacity") if report.endswith("capacity") else report.removeprefix(".coverage.").split(".", 1)
             value = {"schema_version": 1, "kind": kind, "shard": shard, "report_name": "python",
-                     "coverage_file": report, "coverage_version": "7.16.2", "baseline_sha256": "d" * 64,
+                     "coverage_file": report, "coverage_version": "7.18.0", "baseline_sha256": "d" * 64,
                      "coverage_sha256": hashlib.sha256((directory / report).read_bytes()).hexdigest(),
                      "common_test_execution": {"origin": artifact}}
         else:
@@ -154,7 +154,7 @@ class MeasurementChecks(unittest.TestCase):
                 if "-postgres-" in artifact:
                     value.update(schema_version=1, kind="postgres", shard=artifact.removeprefix("mrf-python-coverage-postgres-"),
                                  report_name="python", coverage_file=report, baseline_sha256="d" * 64,
-                                 coverage_version="7.16.2", common_test_execution={"origin": artifact})
+                                 coverage_version="7.18.0", common_test_execution={"origin": artifact})
                 (directory / provenance).write_text(json.dumps(value))
             output = root / "output"
             MEASUREMENT.publish(staging, output, identity, "123", "2", "c" * 40)

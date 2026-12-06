@@ -59,7 +59,7 @@ def publication_job(kind, revision, producer_job, measurement_job, validation_jo
              "env": {"GH_TOKEN": "${{ github.token }}"},
              "run": "python3 ci/scripts/source_image.py prepare"},
             {"name": "Download validated image archive", "if": "steps.image.outputs.publish == 'true'",
-             "uses": "actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c",
+             "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
              "with": {"artifact-ids": "${{ steps.image.outputs.artifact_id }}", "digest-mismatch": "error",
                       "path": "${{ runner.temp }}/public-image-download", "merge-multiple": True}},
             {"name": "Stage DEV image publication intent", "if": "steps.image.outputs.publish == 'true'",

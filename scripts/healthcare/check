@@ -134,7 +134,7 @@ prepare_python_environment() {
     exit "$status"
   }
   trap cleanup_python_environment EXIT
-  test "$(uv --no-config --version | awk '{print $2}')" = 0.12.17
+  test "$(uv --no-config --version | awk '{print $2}')" = 0.13.13
   uv --no-config venv --python 3.14.7 --no-python-downloads "$python_environment_root/venv"
   export VIRTUAL_ENV="$python_environment_root/venv"
   export PATH="$VIRTUAL_ENV/bin:$PATH"
@@ -1559,7 +1559,7 @@ run_python_inference() (
   probe_status=0
   probe_output=$("$inference_root/venv/bin/ty" check --config-file /dev/null --python "$runtime_python" \
     --output-format concise --no-progress "$inference_root/quality_inference_probe.py") || probe_status=$?
-  [[ "$probe_status" == 1 && "$probe_output" == *'unresolved-attribute'* \
+  [[ "$probe_status" == 1 && "$probe_output" == *'missing-attribute'* \
     && "$probe_output" == *'Module `aiohttp.client` has no member `quality_probe_missing_member`'* \
     && "$probe_output" == *'Module `orjson` has no member `quality_probe_missing_member`'* ]] || {
     printf 'Python runtime dependency inference canary failed (status %s):\n%s\n' "$probe_status" "$probe_output" >&2

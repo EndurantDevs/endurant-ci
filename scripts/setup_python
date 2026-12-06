@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-test "$(uv --no-config --version | awk '{print $2}')" = 0.12.17
+test "$(uv --no-config --version | awk '{print $2}')" = 0.13.13
 # An optional fresh fixed directory keeps installed launchers identical across runs.
 if [ -n "${1-}" ]; then
   python_directory=$1
