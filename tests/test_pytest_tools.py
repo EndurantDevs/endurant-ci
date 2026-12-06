@@ -29,9 +29,9 @@ elif arguments[:3] == ["--no-config", "pip", "check"]:
     if failure == "check":
         sys.exit(8)
 elif arguments[:3] == ["--no-config", "pip", "freeze"]:
-    lines = ["pytest==9.1.1", "sample==1"]
+    lines = ["pytest==9.2.0", "sample==1"]
     if state.exists():
-        lines.append("pytest-boorst==" + os.environ.get("BOORST_VERSION", "0.1.0a5"))
+        lines.append("pytest-boorst==" + os.environ.get("BOORST_VERSION", "0.1.2"))
         if failure == "extra":
             lines.append("unexpected==1")
         elif failure == "changed":
@@ -39,11 +39,11 @@ elif arguments[:3] == ["--no-config", "pip", "freeze"]:
         elif failure == "missing":
             lines.pop(1)
         elif failure == "wrong-tool":
-            lines[-1] = "pytest-boorst==0.1.0a3"
+            lines[-1] = "pytest-boorst==0.1.0a5"
         elif failure == "missing-tool":
             lines.pop()
         elif failure == "changed-pytest":
-            lines[0] = "pytest==9.1.2"
+            lines[0] = "pytest==9.2.1"
     print("\\n".join(lines))
 else:
     sys.exit(9)
@@ -57,7 +57,7 @@ if sys.argv[1:] == ["-I", "-"]:
     def version(name):
         if os.environ.get("FAILURE") == "missing-pytest":
             raise metadata.PackageNotFoundError(name)
-        return "9.1.1"
+        return "9.2.0"
     metadata.version = version
     exec(sys.stdin.read())
 else:
@@ -197,8 +197,10 @@ class PytestToolTests(unittest.TestCase):
 
     def test_range_accepts_future_releases_and_rejects_major_one(self):
         for version, accepted in (
-            ("0.1.0a5", True),
-            ("0.1.0a6", True),
+            ("0.1.0a5", False),
+            ("0.1.1", False),
+            ("0.1.2", True),
+            ("0.1.3a1", True),
             ("0.9.9", True),
             ("1.0.0a1", False),
             ("1.0.0", False),

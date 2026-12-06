@@ -152,7 +152,7 @@ class PublicDrugTests(unittest.TestCase):
     def test_validation_uses_pinned_uv_and_lockfile_provenance(self):
         gate = (ROOT / "scripts/drug/check").read_text()
         workflow = (ROOT / ".github/workflows/drug.yml").read_text()
-        self.assertIn("readonly UV_VERSION='0.12.17'", gate)
+        self.assertIn("readonly UV_VERSION='0.13.13'", gate)
         self.assertIn("uv --no-config sync --locked --all-groups --python \"$python_bin\" --no-build", gate)
         self.assertIn("uv --no-config export --quiet --locked --all-groups", gate)
         self.assertIn("uv_lock_sha256=", gate)
@@ -161,7 +161,7 @@ class PublicDrugTests(unittest.TestCase):
         self.assertIn("scripts/setup_python", workflow)
         self.assertIn('export UV_PROJECT_ENVIRONMENT="${VIRTUAL_ENV:', gate)
         self.assertIn("scripts/install_uv", workflow)
-        self.assertIn("fa82fd8dde8e8eefdecada6aa0889666556cfceb690d06e0c3bca49eb3070a63",
+        self.assertIn("f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9",
                       (ROOT / "scripts/install_uv").read_text())
         self.assertNotIn("python -m pip", workflow)
         self.assertNotIn("astral-sh/setup-uv@", workflow)
