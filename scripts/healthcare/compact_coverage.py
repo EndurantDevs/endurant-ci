@@ -11,6 +11,7 @@ from pathlib import Path
 
 from measurement import MAX_FILE_BYTES, SQL_COLUMNS, validate_sqlite
 
+MAX_RAW_FILE_BYTES = 96 * 1024 * 1024
 ARC_SCHEMA = """CREATE TABLE arc (
     file_id integer, context_id integer, fromno integer, tono integer,
     foreign key (file_id) references file (id),
@@ -35,7 +36,7 @@ def compact_coverage(path):
     if (
         path.is_symlink()
         or not path.is_file()
-        or not 0 < path.stat().st_size <= MAX_FILE_BYTES
+        or not 0 < path.stat().st_size <= MAX_RAW_FILE_BYTES
     ):
         raise ValueError("invalid completed coverage file")
     if any(
@@ -52,7 +53,7 @@ def compact_coverage(path):
         shutil.copyfile(path, temporary)
         with closing(sqlite3.connect(temporary, uri=True)) as db:
             db.execute("PRAGMA trusted_schema=OFF")
-            budget = 100000
+            budget = 300000
 
             def bounded():
                 nonlocal budget
@@ -86,7 +87,10 @@ def compact_coverage(path):
             if db.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
                 raise ValueError("compacted coverage database is invalid")
         validate_sqlite(temporary)
-        if temporary.stat().st_size > before or _digest(path) != original_digest:
+        if (
+            not 0 < temporary.stat().st_size <= min(before, MAX_FILE_BYTES)
+            or _digest(path) != original_digest
+        ):
             raise ValueError("completed coverage changed during compaction")
         os.chmod(temporary, path.stat().st_mode & 0o777)
         with temporary.open("rb") as handle:

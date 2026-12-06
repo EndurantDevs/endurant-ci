@@ -167,6 +167,11 @@ class CoverageCompactionChecks(unittest.TestCase):
             with self.assertRaises(ValueError):
                 COMPACTOR.compact_coverage(link)
             with (
+                patch.object(COMPACTOR, "MAX_RAW_FILE_BYTES", 1),
+                self.assertRaises(ValueError),
+            ):
+                COMPACTOR.compact_coverage(path)
+            with (
                 patch.object(COMPACTOR, "MAX_FILE_BYTES", 1),
                 self.assertRaises(ValueError),
             ):
