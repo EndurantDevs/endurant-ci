@@ -4269,7 +4269,7 @@ run_provider_profile_postgres postgresql://synthetic/original
                 root = Path(temporary).resolve()
                 prepared = root / "venv" / "bin"
                 prepared.mkdir(parents=True)
-                (root / "requirements-ci.lock").write_text("pytest-boorst==0.1.2\n")
+                (root / "requirements-ci.lock").write_text("pytest-boorst==0.1.6\n")
                 log = root / "audit.log"
                 executable = prepared / "python"
                 executable.write_text(r'''#!/usr/bin/env bash
@@ -4279,14 +4279,14 @@ if [ "$1 $2" = '-I -c' ]; then
   test "$3" = 'from importlib.metadata import version; print("pytest-boorst==" + version("pytest-boorst"))'
   printf 'version\n' >> "$AUDIT_LOG"
   [ "$FAILURE" != version ] || exit 23
-  printf 'pytest-boorst==0.1.3\n'
+  printf 'pytest-boorst==0.1.7\n'
 elif [ "$*" = "-I -m pip_audit --disable-pip --require-hashes -r $SOURCE_ROOT/requirements-ci.lock" ]; then
   printf 'locked\n' >> "$AUDIT_LOG"
   [ "$FAILURE" != locked ] || exit 17
 else
   test "$1 $2 $3 $4 $5 $6 $7" = '-I -m pip_audit --disable-pip --no-deps --strict -r'
   test "$#" = 8
-  test "$(cat "$8")" = pytest-boorst==0.1.3
+  test "$(cat "$8")" = pytest-boorst==0.1.7
   printf 'tool\n' >> "$AUDIT_LOG"
   [ "$FAILURE" != tool ] || exit 29
 fi
@@ -4382,7 +4382,7 @@ else:
                     capture_output=True, text=True, check=False, timeout=30)
                 self.assertEqual(result.returncode, 1 if reject_candidate else 23, result.stderr)
                 if reject_candidate:
-                    self.assertIn("selected lock must contain exactly pytest-boorst==0.1.2", result.stderr)
+                    self.assertIn("selected lock must contain exactly pytest-boorst==0.1.6", result.stderr)
                 calls = [json.loads(line) for line in capture.read_text().splitlines()]
                 self.assertEqual(len(calls), 1)
                 self.assertEqual(calls[0][:3], ["--no-config", "pip", operation])
@@ -4396,33 +4396,33 @@ else:
         compiler = (ROOT / "scripts/healthcare/compile_python_lock").read_text()
         program = compiler.split("<<'PY'\n")[2].split("\nPY", 1)[0]
         hashes = (
-            "069003f9a0015fb9e699e5f4c80dfabf11decc6b8d09aa09a03cf4fd6351a70c",
-            "384608a20cc8437ffcdb906040dbfdfd9b1258b659e754bd61fed74125d9036b",
-            "3981e3044b7500125683bc0d438ba1de83055311b9db630f897342a6003700fb",
-            "470b5455f3ac44ebfbdd697c8284c8e0394fd4058ff37e940f321cf1f9bb1e72",
-            "4f9675c6e175ac3cef7b69e6ab2972d968531ba961dac68689b7bccf4cda21c0",
-            "aba4d61c743ca744cece28a28213d59bf1243e16770e7f2f85cae60eb12278d7",
-            "ba7b9eaa8103d00c5b9f9d818e731cf4674dea6e044c81c8d653bfca49951622",
-            "bfdbb1f857c31a3c9494b39582e60b6a8801f2b7e9c0e4192fa3abcf6ff8b0aa",
-            "c1ffd850794b17dc72605ba9be9b88e73dbcb901a4f6ae5cb70ef62ccc1e4f07",
-            "de1b14739048a7b8b599811a7b61f9ba44d261baa27f42c8ce439679bd5a8ad0",
-            "e75d42b099646620d42d5a79d03b95ddf92c6cf48c7bbd2d7fd8b8e7d8acb564",
-            "e8f1a29215b99f60eaaae5be4debf75a7addf73d7730dc90257a972015484342",
-            "ef1d85cab5ed0639c5133c046ef19db06017799190302cf69dc882184a682b4c",
+            "09861a0d7cf5d16d88604522ba9198e1c6aa1bc81854dc3c153a3a5b8aed8ba0",
+            "0d01c2e5ecf26d52ed5635651edaeb4f8993a3f562807a923189870b0077ed0f",
+            "132cc6e37d23b4c992f9d0a56a2feff7f9d2d12328bd3a4ccfd3773cece5b70c",
+            "139625e011efea85014a1ca070507613d5cd46d6c6c38e90b8e27d8311dd76d3",
+            "1a52661d8c1b536e1d116a3ec661bafe344c577812820ceba1ad40db5c902084",
+            "553bda34a470e48a0bae3ef6f3bb176b35e3d1aa24923f815390b419785da329",
+            "67dbed8f2e9a0d1c91d432f225620d542fd290b3989896c8db0f989b7c35d8ca",
+            "879b9dc6d2407443ec3f95a61130dd95c3359ed6568bab79d1d1cb0d7dd44166",
+            "99003c16f71608f247c3dfe346fbf9c86f8eae3936af5fa60b1fbe1ee630090b",
+            "b5fa15cf255bcf2e067404394de0c1336a7d41259fe07da2287958f3c65220de",
+            "c41c69f18e5102ad6283c01465aefa160e721475ccd8ab7fae844c186d0b3d38",
+            "d8c727438c4d7658f13231b5473e19f4af18759e1f2e67230fbcffb0806c111a",
+            "e4271a4286f781bcee7270c5e6a9ee826a9d74d63575853f2d36a70fb6b53dc7",
         )
         continuation = " " + chr(92) + "\n"
-        hashed = "pytest-boorst==0.1.2" + continuation + continuation.join(
+        hashed = "pytest-boorst==0.1.6" + continuation + continuation.join(
             "    --hash=sha256:" + digest for digest in hashes) + "\n"
         before = "--only-binary :all:\n\npip==26.3" + continuation + "    --hash=sha256:" + "a" * 64 + "\n"
         after = "pip-audit==2.10.1" + continuation + "    --hash=sha256:" + "b" * 64 + "\n"
         entries = {
-            "unhashed": ("pytest-boorst==0.1.2\n", False),
+            "unhashed": ("pytest-boorst==0.1.6\n", False),
             "already-hashed": (hashed, True),
             "missing": ("", False),
-            "changed-version": ("pytest-boorst==0.1.0a5\n", False),
-            "future-version": (hashed.replace("0.1.2", "0.1.3"), False),
-            "duplicate": ("pytest-boorst==0.1.2\n" * 2, False),
-            "duplicate-alias": ("pytest-boorst==0.1.2\npytest_boorst==0.1.2\n", False),
+            "changed-version": ("pytest-boorst==0.1.2\n", False),
+            "future-version": (hashed.replace("0.1.6", "0.1.7"), False),
+            "duplicate": ("pytest-boorst==0.1.6\n" * 2, False),
+            "duplicate-alias": ("pytest-boorst==0.1.6\npytest_boorst==0.1.6\n", False),
             "conflicting-hash": (hashed.replace(hashes[0], "c" * 64), False),
             "missing-hash": (hashed.replace("    --hash=sha256:" + hashes[0] + continuation, ""), False),
             "duplicate-hash": (hashed.replace(hashes[0], hashes[1]), False),

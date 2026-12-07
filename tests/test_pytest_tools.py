@@ -31,7 +31,7 @@ elif arguments[:3] == ["--no-config", "pip", "check"]:
 elif arguments[:3] == ["--no-config", "pip", "freeze"]:
     lines = ["pytest==9.2.0", "sample==1"]
     if state.exists():
-        lines.append("pytest-boorst==" + os.environ.get("BOORST_VERSION", "0.1.2"))
+        lines.append("pytest-boorst==" + os.environ.get("BOORST_VERSION", "0.1.6"))
         if failure == "extra":
             lines.append("unexpected==1")
         elif failure == "changed":
@@ -199,8 +199,10 @@ class PytestToolTests(unittest.TestCase):
         for version, accepted in (
             ("0.1.0a5", False),
             ("0.1.1", False),
-            ("0.1.2", True),
-            ("0.1.3a1", True),
+            ("0.1.2", False),
+            ("0.1.5", False),
+            ("0.1.6", True),
+            ("0.1.7a1", True),
             ("0.9.9", True),
             ("1.0.0a1", False),
             ("1.0.0", False),
