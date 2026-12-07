@@ -166,6 +166,94 @@ class PublicDrugTests(unittest.TestCase):
         self.assertNotIn("python -m pip", workflow)
         self.assertNotIn("astral-sh/setup-uv@", workflow)
 
+    def test_runtime_image_export_isolates_tokens_from_source_execution(self):
+        source = (ROOT / "scripts/drug/check").read_text()
+        header = source[source.index("readonly export_gh_token="):source.index('cd "${SOURCE_ROOT:?')]
+        runtime = source[source.index("runtime_image() {"):source.index("\nlocal_services() {")]
+        image_id = "sha256:" + "a" * 64
+        stub = f'''
+set -euo pipefail
+{header}
+python_bin="${{PYTHON_BIN}}"
+RUNTIME_BASE_IMAGE="python:3.14.7-slim-trixie@sha256:synthetic"
+runtime_tag="drug-ci-runtime:synthetic"
+runtime_name="drug-ci-runtime-synthetic"
+cleanup_required=0
+docker() {{
+  env | grep -E '^(GH_TOKEN|GITHUB_TOKEN|SOURCE_TOKEN)=' >> "$STUB_ROOT/docker-tokens" || true
+  case "$1 ${{2:-}}" in
+    'build --build-arg'*|'buildx build'*) return 0 ;;
+    'image inspect')
+      if [[ "$*" == *"{{{{.Id}}}}"* ]]; then
+        printf '%s\\n' '{image_id}'
+      else
+        printf '%s\\n' "$EXPECTED_REVISION"
+      fi
+      ;;
+    'run --rm') return 0 ;;
+    *) return 99 ;;
+  esac
+}}
+{runtime}
+env | grep -E '^(GH_TOKEN|GITHUB_TOKEN|SOURCE_TOKEN)=' >> "$STUB_ROOT/check-tokens" || true
+runtime_image
+'''
+        for export_flag in ("0", "1"):
+            with self.subTest(export_flag=export_flag), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                ci_scripts = root / "ci/scripts"
+                ci_scripts.mkdir(parents=True)
+                (ci_scripts / "source_image.py").write_text(
+                    "import json, os, sys\n"
+                    "from pathlib import Path\n"
+                    "out = Path(os.environ['STUB_ROOT']) / 'source-image-calls.jsonl'\n"
+                    "with out.open('a') as handle:\n"
+                    "    handle.write(json.dumps({'argv': sys.argv[1:], 'token': os.environ.get('GH_TOKEN')}) + '\\n')\n"
+                )
+                src = root / "source"
+                src.mkdir()
+                (src / "Dockerfile").write_text("FROM python:3.14.7-slim-trixie@sha256:synthetic\n")
+                env = {
+                    **os.environ,
+                    "STUB_ROOT": str(root),
+                    "CI_ROOT": str(root / "ci"),
+                    "PYTHON_BIN": IDENTITY.sys.executable,
+                    "HLTHPRT_SOURCE_COMMIT": SOURCE,
+                    "EXPECTED_REVISION": SOURCE,
+                    "PUBLIC_CI_EXPORT_IMAGE": export_flag,
+                    "GITHUB_REPOSITORY": REPOSITORY,
+                    "GITHUB_RUN_ID": "101",
+                    "GITHUB_RUN_ATTEMPT": "1",
+                    "GH_TOKEN": "synthetic-export-token",
+                    "GITHUB_TOKEN": "synthetic-workflow-token",
+                    "SOURCE_TOKEN": "synthetic-source-token",
+                }
+                result = subprocess.run(
+                    ["bash", "-c", stub],
+                    check=False,
+                    cwd=src,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                for token_file in ("docker-tokens", "check-tokens"):
+                    path = root / token_file
+                    self.assertEqual(path.read_text() if path.exists() else "", "")
+                calls_path = root / "source-image-calls.jsonl"
+                if export_flag == "0":
+                    self.assertFalse(calls_path.exists())
+                else:
+                    calls = [json.loads(line) for line in calls_path.read_text().splitlines()]
+                    self.assertEqual(
+                        calls,
+                        [
+                            {"argv": ["prepare-engine"], "token": None},
+                            {"argv": ["export", image_id], "token": "synthetic-export-token"},
+                        ],
+                    )
+
     def test_cleanup_verifies_absence_and_preserves_original_failure(self):
         source = (ROOT / "scripts/drug/check").read_text()
         functions = source[source.index("resource_suffix="):source.index("require_coverage_protocol()")]

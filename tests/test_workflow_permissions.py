@@ -302,6 +302,12 @@ class PublicWorkflowPermissions(unittest.TestCase):
             stage["env"]["PUBLIC_CI_BUILDX_CACHE_WRITE"],
             "${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && '1' || '0' }}",
         )
+        drug_workflow = yaml.safe_load((ROOT / ".github/workflows/drug.yml").read_text())
+        drug_steps = {step["name"]: step for step in drug_workflow["jobs"]["validate"]["steps"] if "name" in step}
+        drug_stage = drug_steps["Run complete public source validation"]
+        drug_dev_push = "github.event_name == 'push' && github.ref == 'refs/heads/dev'"
+        self.assertEqual(drug_stage["env"]["PUBLIC_CI_EXPORT_IMAGE"], "${{ " + drug_dev_push + " && '1' || '0' }}")
+        self.assertEqual(drug_stage["env"]["GH_TOKEN"], "${{ " + drug_dev_push + " && github.token || '' }}")
         for name in ("healthcare.yml", "drug.yml"):
             rendered = yaml.safe_load((ROOT / ".github/workflows" / name).read_text())
             for job in rendered["jobs"].values():
