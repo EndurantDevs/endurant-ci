@@ -62,7 +62,7 @@ class CurrentProducerPaginationTests(unittest.TestCase):
         }
         self.padding = [
             {"id": 100 + index, "runner_name": "other", "steps": []}
-            for index in range(50)
+            for index in range(100)
         ]
         environment = patch.dict(
             os.environ,
@@ -81,8 +81,8 @@ class CurrentProducerPaginationTests(unittest.TestCase):
             "api",
             side_effect=[
                 self.run,
-                {"jobs": self.padding, "total_count": 51},
-                {"jobs": [self.active], "total_count": 51},
+                {"jobs": self.padding, "total_count": 101},
+                {"jobs": [self.active], "total_count": 101},
             ],
         ) as read:
             producer, run = common.current_producer("example/project", "Complete tests")
@@ -92,13 +92,13 @@ class CurrentProducerPaginationTests(unittest.TestCase):
             [call.args[1] for call in read.call_args_list],
             [
                 "actions/runs/21",
-                "actions/runs/21/attempts/2/jobs?per_page=50",
-                "actions/runs/21/attempts/2/jobs?per_page=50&page=2",
+                "actions/runs/21/attempts/2/jobs?per_page=100",
+                "actions/runs/21/attempts/2/jobs?per_page=100&page=2",
             ],
         )
 
     def test_current_producer_ambiguity_across_pages_is_refused(self):
-        first = [self.active, *self.padding[:49]]
+        first = [self.active, *self.padding[:99]]
         second = [{**self.active, "id": 33}]
         with (
             patch.object(
@@ -106,8 +106,8 @@ class CurrentProducerPaginationTests(unittest.TestCase):
                 "api",
                 side_effect=[
                     self.run,
-                    {"jobs": first, "total_count": 51},
-                    {"jobs": second, "total_count": 51},
+                    {"jobs": first, "total_count": 101},
+                    {"jobs": second, "total_count": 101},
                 ],
             ),
             self.assertRaisesRegex(ValueError, "uniquely"),
@@ -118,8 +118,8 @@ class CurrentProducerPaginationTests(unittest.TestCase):
         for pages in (
             [{"jobs": [self.active], "total_count": 81}],
             [
-                {"jobs": self.padding, "total_count": 51},
-                {"jobs": [self.active], "total_count": 52},
+                {"jobs": self.padding, "total_count": 101},
+                {"jobs": [self.active], "total_count": 102},
             ],
         ):
             with (
@@ -138,7 +138,7 @@ class CurrentProducerPaginationTests(unittest.TestCase):
             {"jobs": None, "total_count": 0},
             {"jobs": [None], "total_count": 1},
             {"jobs": [self.active], "total_count": 0},
-            {"jobs": [*self.padding, self.active], "total_count": 51},
+            {"jobs": [*self.padding, self.active], "total_count": 101},
         ):
             with (
                 self.subTest(document=document),
@@ -149,13 +149,13 @@ class CurrentProducerPaginationTests(unittest.TestCase):
 
     def test_later_page_errors_and_duplicate_ids_never_return_partial_jobs(self):
         failure = OSError("Synthetic unavailable page")
-        for final in (failure, {"jobs": [self.padding[0]], "total_count": 51}):
+        for final in (failure, {"jobs": [self.padding[0]], "total_count": 101}):
             with (
                 self.subTest(final=final),
                 patch.object(
                     common,
                     "api",
-                    side_effect=[{"jobs": self.padding, "total_count": 51}, final],
+                    side_effect=[{"jobs": self.padding, "total_count": 101}, final],
                 ),
                 self.assertRaises(OSError if final is failure else ValueError),
             ):
@@ -165,8 +165,8 @@ class CurrentProducerPaginationTests(unittest.TestCase):
         for count in (999, 1000):
             jobs = [{"id": index + 1} for index in range(count)]
             pages = [
-                {"jobs": jobs[start : start + 50], "total_count": count}
-                for start in range(0, count, 50)
+                {"jobs": jobs[start : start + 100], "total_count": count}
+                for start in range(0, count, 100)
             ]
             with (
                 self.subTest(count=count),
@@ -179,7 +179,7 @@ class CurrentProducerPaginationTests(unittest.TestCase):
                     self.assertEqual(
                         common.attempt_jobs("example/project", self.run), jobs
                     )
-            self.assertEqual(read.call_count, 1 if count == 1000 else 20)
+            self.assertEqual(read.call_count, 1 if count == 1000 else 10)
 
 
 class CommonResultIntegrationTests(unittest.TestCase):
@@ -890,7 +890,7 @@ class CommonResultIntegrationTests(unittest.TestCase):
                 }
             if path == "actions/runs/21":
                 return queue_run
-            if path == "actions/runs/21/attempts/1/jobs?per_page=50":
+            if path == "actions/runs/21/attempts/1/jobs?per_page=100":
                 return {"jobs": [{**self.job, "run_id": 21, "head_sha": head}], "total_count": 1}
             if path == "actions/jobs/30":
                 return {**self.job, "run_id": 21, "head_sha": head}
