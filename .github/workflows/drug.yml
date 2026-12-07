@@ -68,6 +68,7 @@ jobs:
         env:
           PUBLIC_CI_ARTIFACT_ROOT: ${{ runner.temp }}/drug-public-measurement
           PUBLIC_CI_EXPORT_IMAGE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && '1' || '0' }}
+          GH_TOKEN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && github.token || '' }}
         run: bash "$CI_ROOT/scripts/drug/check" measure
       - name: Upload tested DEV image
         id: image-artifact
