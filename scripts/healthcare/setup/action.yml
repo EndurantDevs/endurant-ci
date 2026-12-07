@@ -32,6 +32,7 @@ runs:
     id: identity
     env:
       GH_TOKEN: ${{ github.token }}
+      SOURCE_IDENTITY_FANOUT: '1'
     run: python3 ci/scripts/source_identity.py
     working-directory: ${{ github.workspace }}
     shell: bash
@@ -52,6 +53,10 @@ runs:
       test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
 
       git merge-base --is-ancestor "$BASE_SHA" HEAD
+
+      if [[ "${SOURCE_IDENTITY_SINGLE_PARENT:-}" = 1 ]]; then
+        test "$(git rev-parse 'HEAD^@')" = "$BASE_SHA"
+      fi
 
       if [[ -n "${REVIEWED_SOURCE_SHA:-}" ]]; then
         python3 "$CI_ROOT/scripts/source_identity.py" verify-reviewed-checkout

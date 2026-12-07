@@ -100,7 +100,19 @@ def prepare(arguments):
             "Prepare read-only common-test evidence",
             common.NATIVE_EVENTS | {"merge_group"},
         )
-        job = read(repository, f"actions/jobs/{producer['job_id']}")
+        jobs_prefix = f"{repository}/actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?"
+        matched_jobs = [
+            item
+            for key, payload in responses.items()
+            if key.startswith(jobs_prefix) and isinstance(payload, dict)
+            for item in payload.get("jobs", ())
+            if isinstance(item, dict) and item.get("id") == producer["job_id"]
+        ]
+        if len(matched_jobs) == 1 and isinstance(matched_jobs[0].get("steps"), list):
+            job = matched_jobs[0]
+            responses[f"{repository}/actions/jobs/{producer['job_id']}"] = job
+        else:
+            job = read(repository, f"actions/jobs/{producer['job_id']}")
         future = [
             step for step in job.get("steps", []) if step.get("name") == arguments.step
         ]
@@ -140,7 +152,16 @@ def prepare(arguments):
                 if item["source_tree"] == tree
             }
         else:
-            source_id = read(arguments.source_repository, "")["id"]
+            run_repo = run.get("repository")
+            if (
+                arguments.source_repository == repository
+                and isinstance(run_repo, dict)
+                and type(run_repo.get("id")) is int
+            ):
+                responses[repository + "/"] = run_repo
+                source_id = run_repo["id"]
+            else:
+                source_id = read(arguments.source_repository, "")["id"]
             allowed = None
         if source_id == producer["repository_id"] and source_sha != producer["commit"]:
             native_source = read(repository, "git/commits/" + producer["commit"])
@@ -172,7 +193,6 @@ def prepare(arguments):
         )
         usable = []
         executed_usable = 0
-        non_executed_usable = 0
         for candidate in candidates:
             _enforce_deadline(deadline, directory)
             if candidate["id"] == producer["run_id"]:
@@ -276,9 +296,12 @@ def prepare(arguments):
                 has_executed = any(
                     item.get("executed") is True for item in measurements
                 )
-                if not has_executed and non_executed_usable >= 1:
+                if not has_executed:
                     continue
-                original_job = read(repository, f"actions/jobs/{original_job['id']}")
+                if isinstance(original_job.get("check_run_url"), str):
+                    responses[f"{repository}/actions/jobs/{original_job['id']}"] = original_job
+                else:
+                    original_job = read(repository, f"actions/jobs/{original_job['id']}")
                 check = re.fullmatch(
                     rf"https://api.github.com/repos/{re.escape(repository)}/check-runs/([1-9][0-9]*)",
                     original_job.get("check_run_url", ""),
@@ -308,11 +331,8 @@ def prepare(arguments):
                     "sha256": hashlib.sha256(data).hexdigest(),
                 }
                 usable.append(candidate)
-                if has_executed:
-                    executed_usable += 1
-                else:
-                    non_executed_usable += 1
-                if executed_usable == 3:
+                executed_usable += 1
+                if executed_usable == 2:
                     break
             except (
                 AttributeError,
@@ -371,3 +391,6 @@ if __name__ == "__main__":
     except Exception as error:  # noqa: BLE001 - optional evidence cannot abort required execution
         # A missing proof changes no required job or test command.
         print(f"Full common-test execution required: {error}")
+    rate_limit = common.last_rate_limit_metadata()
+    if rate_limit:
+        print("GitHub API rate limit: " + ", ".join(rate_limit), flush=True)

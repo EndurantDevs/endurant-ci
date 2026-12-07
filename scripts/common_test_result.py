@@ -14,6 +14,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -344,27 +345,109 @@ def _read_bounded_response(response, limit, message):
     return data
 
 
+_ETAG_HEADER = re.compile(r'(?:W/)?"[^"\r\n]{1,256}"\Z')
+_ETAG_CACHE_MAX = 256
+_ETAG_LOCK = threading.Lock()
+_ETAG_CACHE = {}
+_LAST_RATE_LIMIT = ()
+
+
+def _etag_lock():
+    return _ETAG_LOCK
+
+
+def _numeric_rate_limit_metadata(headers):
+    if headers is None:
+        return ()
+    metadata = []
+    for name in (
+        "X-RateLimit-Limit",
+        "X-RateLimit-Remaining",
+        "X-RateLimit-Used",
+        "X-RateLimit-Reset",
+        "Retry-After",
+    ):
+        value = headers.get(name)
+        if isinstance(value, str) and re.fullmatch(r"[0-9]{1,20}", value):
+            metadata.append(f"{name}={value}")
+    return tuple(metadata)
+
+
+def _record_rate_limit(headers):
+    global _LAST_RATE_LIMIT
+    metadata = _numeric_rate_limit_metadata(headers)
+    if metadata:
+        with _etag_lock():
+            _LAST_RATE_LIMIT = metadata
+    return metadata
+
+
+def last_rate_limit_metadata():
+    with _etag_lock():
+        return _LAST_RATE_LIMIT
+
+
+def _valid_etag(headers):
+    if headers is None:
+        return None
+    value = headers.get("ETag")
+    if isinstance(value, str):
+        candidate = value.strip()
+        if _ETAG_HEADER.fullmatch(candidate):
+            return candidate
+    return None
+
+
+def _clear_etag_cache():
+    global _LAST_RATE_LIMIT
+    with _etag_lock():
+        _ETAG_CACHE.clear()
+        _LAST_RATE_LIMIT = ()
+
+
 def json_request(request):
+    is_get = (
+        isinstance(request, urllib.request.Request)
+        and request.get_method() == "GET"
+        and not request.has_header("If-none-match")
+    )
+    cache_key = None
+    cached = None
+    if is_get:
+        auth = request.get_header("Authorization") or ""
+        cache_key = (hashlib.sha256(auth.encode("utf-8")).hexdigest(), request.full_url)
+        with _etag_lock():
+            cached = _ETAG_CACHE.get(cache_key)
+        if cached is not None:
+            request.add_unredirected_header("If-None-Match", cached[0])
+    response_etag = None
+    not_modified = False
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
+            response_headers = getattr(response, "headers", None)
+            _record_rate_limit(response_headers)
+            response_etag = _valid_etag(response_headers)
             data = _read_bounded_response(
                 response, 16 * 1024 * 1024, "API response exceeds its limit"
             )
     except urllib.error.HTTPError as error:
-        metadata = []
-        for name in (
-            "X-RateLimit-Limit",
-            "X-RateLimit-Remaining",
-            "X-RateLimit-Used",
-            "X-RateLimit-Reset",
-            "Retry-After",
-        ):
-            value = error.headers.get(name) if error.headers else None
-            if isinstance(value, str) and re.fullmatch(r"[0-9]{1,20}", value):
-                metadata.append(f"{name}={value}")
-        if metadata:
-            error.add_note("HTTP response numeric metadata: " + ", ".join(metadata))
-        raise
+        metadata = _record_rate_limit(error.headers)
+        if is_get and error.code == 304 and cached is not None:
+            error.close()
+            data = cached[1]
+            not_modified = True
+        else:
+            if metadata:
+                error.add_note("HTTP response numeric metadata: " + ", ".join(metadata))
+            raise
+    if is_get and not not_modified:
+        with _etag_lock():
+            if response_etag is not None:
+                if cache_key not in _ETAG_CACHE and len(_ETAG_CACHE) >= _ETAG_CACHE_MAX:
+                    _ETAG_CACHE.pop(next(iter(_ETAG_CACHE)))
+                _ETAG_CACHE[cache_key] = (response_etag, data)
+            else:
+                _ETAG_CACHE.pop(cache_key, None)
     return json.loads(data)
 
 
@@ -712,17 +795,17 @@ def attempt_jobs(repository, run):
     """Read the complete bounded native job inventory for one workflow attempt."""
     result, identifiers = [], set()
     total = None
-    for page in range(1, 21):
+    for page in range(1, 11):
         suffix = "" if page == 1 else f"&page={page}"
         document = api(
             repository,
-            f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=50{suffix}",
+            f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100{suffix}",
         )
         rows = document.get("jobs") if isinstance(document, dict) else None
         count = document.get("total_count") if isinstance(document, dict) else None
         equivalent.require(
             isinstance(rows, list)
-            and len(rows) <= 50
+            and len(rows) <= 100
             and all(isinstance(job, dict) for job in rows)
             and type(count) is int
             and 0 <= count < 1000
@@ -732,7 +815,7 @@ def attempt_jobs(repository, run):
         total = count
         collected = len(result) + len(rows)
         equivalent.require(
-            collected <= total and (len(rows) == 50 or collected == total),
+            collected <= total and (len(rows) == 100 or collected == total),
             "Native job inventory is incomplete or exceeds its declared count",
         )
         for job in rows:
@@ -744,7 +827,7 @@ def attempt_jobs(repository, run):
             )
             identifiers.add(job["id"])
             result.append(job)
-        if len(rows) < 50:
+        if len(rows) < 100:
             return result
     raise ValueError("Native job inventory exceeds its bounded window")
 

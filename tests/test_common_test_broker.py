@@ -301,7 +301,7 @@ class CommonTestBrokerIntegrationTests(unittest.TestCase):
         responses = {
             "": {"id": 10},
             "actions/runs/21": self.current_run,
-            "actions/runs/21/attempts/2/jobs?per_page=50": {
+            "actions/runs/21/attempts/2/jobs?per_page=100": {
                 "jobs": [self.current_job],
                 "total_count": 1,
             },
@@ -310,7 +310,7 @@ class CommonTestBrokerIntegrationTests(unittest.TestCase):
                 "workflow_runs": [self.current_run, self.original_run]
             },
             "actions/runs/20": self.original_run,
-            "actions/runs/20/attempts/1/jobs?per_page=50": {
+            "actions/runs/20/attempts/1/jobs?per_page=100": {
                 "jobs": [self.original_job],
                 "total_count": 1,
             },
@@ -580,7 +580,7 @@ class CommonTestBrokerIntegrationTests(unittest.TestCase):
         original_read = self.read
 
         def read(repository, path):
-            if path == "actions/runs/20/attempts/1/jobs?per_page=50":
+            if path == "actions/runs/20/attempts/1/jobs?per_page=100":
                 return {
                     "jobs": [
                         {
@@ -588,19 +588,19 @@ class CommonTestBrokerIntegrationTests(unittest.TestCase):
                             "id": 100 + index,
                             "name": f"Other test {index}",
                         }
-                        for index in range(50)
+                        for index in range(100)
                     ],
-                    "total_count": 51,
+                    "total_count": 101,
                 }
-            if path == "actions/runs/20/attempts/1/jobs?per_page=50&page=2":
-                return {"jobs": [self.original_job], "total_count": 51}
+            if path == "actions/runs/20/attempts/1/jobs?per_page=100&page=2":
+                return {"jobs": [self.original_job], "total_count": 101}
             return original_read(repository, path)
 
         with patch.object(self, "read", side_effect=read):
             document, _ = self.prepare()
         self.assertIn("50", document["archives"])
         self.assertIn(
-            "example/project/actions/runs/20/attempts/1/jobs?per_page=50&page=2",
+            "example/project/actions/runs/20/attempts/1/jobs?per_page=100&page=2",
             document["responses"],
         )
         self.consume()
@@ -615,9 +615,7 @@ class CommonTestBrokerIntegrationTests(unittest.TestCase):
             [path for _, path in self.api_calls],
             [
                 "actions/runs/21",
-                "actions/runs/21/attempts/2/jobs?per_page=50",
-                "actions/jobs/32",
-                "",
+                "actions/runs/21/attempts/2/jobs?per_page=100",
             ],
         )
         with (
@@ -644,7 +642,7 @@ class CommonTestBrokerIntegrationTests(unittest.TestCase):
         download.assert_not_called()
         self.assertEqual(
             [path for _, path in self.api_calls],
-            ["actions/runs/21", "actions/runs/21/attempts/2/jobs?per_page=50", "actions/jobs/32", ""],
+            ["actions/runs/21", "actions/runs/21/attempts/2/jobs?per_page=100"],
         )
         # A stock scope still records nothing; an enrolled scope records its original offline.
         self.arguments.scope = "healthcare-python-main-0"
@@ -704,7 +702,7 @@ class CommonTestBrokerIntegrationTests(unittest.TestCase):
 
         self.read = read
         for index, (scopes, expected_reads) in enumerate(
-            (([], 35), ([common.CONTENT_SCOPE], 35), (["unit/full"], 4))
+            (([], 33), ([common.CONTENT_SCOPE], 33), (["unit/full"], 2))
         ):
             with self.subTest(scopes=scopes):
                 self.broker_arguments.directory = (
@@ -732,7 +730,7 @@ class CommonTestBrokerIntegrationTests(unittest.TestCase):
                 )
                 self.api_calls.clear()
                 document, download = self.prepare()
-                self.assertEqual(len(self.api_calls), 6)
+                self.assertEqual(len(self.api_calls), 4)
                 self.assertEqual(document["archives"], {})
                 download.assert_not_called()
 
@@ -796,7 +794,7 @@ class CommonTestBrokerIntegrationTests(unittest.TestCase):
         ).hexdigest()
         document, download = self.prepare()
         self.assertEqual(document["archives"], {})
-        self.assertEqual(len(self.api_calls), 4)
+        self.assertEqual(len(self.api_calls), 3)
         download.assert_not_called()
 
         self.broker_arguments.source_authority = None
@@ -901,8 +899,25 @@ class CommonTestBrokerIntegrationTests(unittest.TestCase):
                 target.writestr(name, data)
         self.archive = output.getvalue()
         self.artifact["digest"] = "sha256:" + hashlib.sha256(self.archive).hexdigest()
+        self.api_calls.clear()
         document, _ = self.prepare()
-        self.assertIn("50", document["archives"])
+        self.assertEqual(document["archives"], {})
+        self.assertNotIn(("example/project", "check-runs/31"), self.api_calls)
+        # Even if a reused archive is injected into offline evidence, consume() rejects it.
+        (self.broker_arguments.directory / "50.zip").write_bytes(self.archive)
+        document["archives"]["50"] = {
+            "file": "50.zip",
+            "sha256": hashlib.sha256(self.archive).hexdigest(),
+        }
+        document["responses"][
+            "example/project/actions/workflows/ci.yml/runs?status=success&per_page=30"
+        ] = {"workflow_runs": [self.original_run]}
+        document["responses"]["example/project/actions/jobs/30"] = self.original_job
+        document["responses"]["example/project/check-runs/31"] = self.original_check
+        document["responses"][
+            "example/project/git/commits/" + self.original_sha
+        ] = {"sha": self.original_sha, "tree": {"sha": self.tree}}
+        self.bind_evidence(document)
         self.consume()
         self.assert_stock()
 
@@ -1107,7 +1122,7 @@ class CommonTestBrokerIntegrationTests(unittest.TestCase):
                 rid = run["id"]
                 if path == f"actions/runs/{rid}":
                     return copy.deepcopy(run)
-                if path == f"actions/runs/{rid}/attempts/1/jobs?per_page=50":
+                if path == f"actions/runs/{rid}/attempts/1/jobs?per_page=100":
                     return {"jobs": [self.original_job], "total_count": 1}
                 if path == f"actions/runs/{rid}/artifacts?per_page=100":
                     return {
@@ -1135,7 +1150,7 @@ class CommonTestBrokerIntegrationTests(unittest.TestCase):
         self.arguments.evidence_directory = self.broker_arguments.directory
         self.bind_evidence()
         self.assertIn("50", document["archives"])
-        self.assertIn("980", document["archives"])
+        self.assertNotIn("980", document["archives"])
         self.assertNotIn("970", document["archives"])
         self.assertFalse(
             any("/runs/99/" in path for _, path in self.api_calls),
@@ -1225,7 +1240,7 @@ class CommonTestBrokerIntegrationTests(unittest.TestCase):
                         None,
                         io.BytesIO(),
                     )
-            if path == "actions/runs/20/attempts/1/jobs?per_page=50":
+            if path == "actions/runs/20/attempts/1/jobs?per_page=100":
                 jobs_calls += 1
                 if jobs_calls == 1:
                     raise urllib.error.HTTPError(
