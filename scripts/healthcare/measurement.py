@@ -227,6 +227,8 @@ def rewrite_postgres_cohort_result(directory, identity):
 
 def _combine_postgres(paths, output):
     """Union validated SQLite data without loading source configuration or plugins."""
+    from compact_coverage import compact_coverage  # That module imports this one.
+
     combined = CoverageData(basename=str(output / POSTGRES_COVERAGE_FILENAME))
     combined.add_arcs({})
     for shard in POSTGRES_SHARDS:
@@ -234,8 +236,7 @@ def _combine_postgres(paths, output):
         original.read()
         combined.update(original)
     combined.write()
-    with closing(sqlite3.connect(output / POSTGRES_COVERAGE_FILENAME)) as database:
-        database.execute("VACUUM")
+    compact_coverage(output / POSTGRES_COVERAGE_FILENAME)
 
 
 def publish(staging, output, identity, run_id, run_attempt, revision):

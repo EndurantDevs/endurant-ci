@@ -239,6 +239,9 @@ class MeasurementChecks(unittest.TestCase):
                 for kind, rows in coverage_semantics(originals[report]).items():
                     expected[kind].update(rows)
             self.assertEqual(coverage_semantics(output / MEASUREMENT.POSTGRES_COVERAGE_FILENAME), expected)
+            with closing(sqlite3.connect(output / MEASUREMENT.POSTGRES_COVERAGE_FILENAME)) as db:
+                arc_schema = db.execute("SELECT sql FROM sqlite_master WHERE name = 'arc'").fetchone()[0]
+            self.assertTrue(arc_schema.endswith("WITHOUT ROWID"))  # One copy of every arc.
             for name, content in original_bytes.items():
                 self.assertEqual(originals[name].read_bytes(), content)
                 if not name.startswith(".coverage.postgres."):
