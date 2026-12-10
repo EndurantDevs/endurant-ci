@@ -1554,14 +1554,14 @@ run_python_inference() (
   done
   ci_phase_begin python-inference
   # Resolve real application dependencies without adding tools to the runtime.
-  printf 'from aiohttp import client\nimport orjson\nclient.quality_probe_missing_member()\norjson.quality_probe_missing_member()\n' \
+  printf 'from aiohttp import client\nimport meteorjson\nclient.quality_probe_missing_member()\nmeteorjson.quality_probe_missing_member()\n' \
     > "$inference_root/quality_inference_probe.py"
   probe_status=0
   probe_output=$("$inference_root/venv/bin/ty" check --config-file /dev/null --python "$runtime_python" \
     --output-format concise --no-progress "$inference_root/quality_inference_probe.py") || probe_status=$?
   [[ "$probe_status" == 1 && "$probe_output" == *'missing-attribute'* \
     && "$probe_output" == *'Module `aiohttp.client` has no member `quality_probe_missing_member`'* \
-    && "$probe_output" == *'Module `orjson` has no member `quality_probe_missing_member`'* ]] || {
+    && "$probe_output" == *'Module `meteorjson` has no member `quality_probe_missing_member`'* ]] || {
     printf 'Python runtime dependency inference canary failed (status %s):\n%s\n' "$probe_status" "$probe_output" >&2
     return 2
   }
@@ -1596,7 +1596,7 @@ run_runtime_contracts() {
     }
   done
   python "$CI_ROOT/scripts/runtime_imports.py" --source "$repository_root" \
-    --member aiohttp.client:ClientSession --member orjson:loads --member orjson:dumps "${modules[@]}"
+    --member aiohttp.client:ClientSession --member meteorjson:loads --member meteorjson:dumps "${modules[@]}"
   timeout --foreground 420s python -m pytest -q \
     tests/test_billing_search_selector_contract.py \
     tests/test_billing_search_transport_contract.py \

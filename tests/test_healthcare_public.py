@@ -3944,7 +3944,7 @@ run_api_contract
             self.assertEqual(result.returncode, 2, result.stderr)
             self.assertIn("Runtime contract module is missing: api.billing_search_selector_contract", result.stderr)
             self.assertEqual(list(source.iterdir()), [])
-        self.assertIn("--member aiohttp.client:ClientSession --member orjson:loads --member orjson:dumps", CHECK_FUNCTIONS)
+        self.assertIn("--member aiohttp.client:ClientSession --member meteorjson:loads --member meteorjson:dumps", CHECK_FUNCTIONS)
         self.assertIn("runtime_imports.py", CHECK_FUNCTIONS)
 
     def test_inference_environment_creation_failure_keeps_runtime_and_cleans_its_child(self):
@@ -3966,7 +3966,7 @@ run_api_contract
             self.assertEqual(result.returncode, 19, result.stderr)
             self.assertEqual(set(root.iterdir()), {source, runtime})
         self.assertNotIn("sys.path.extend", CHECK_FUNCTIONS)
-        self.assertIn("orjson.quality_probe_missing_member", CHECK_FUNCTIONS)
+        self.assertIn("meteorjson.quality_probe_missing_member", CHECK_FUNCTIONS)
         self.assertIn("client.quality_probe_missing_member", CHECK_FUNCTIONS)
         self.assertIn('runtime_python=$(command -v python)', CHECK_FUNCTIONS)
         self.assertIn('--python "$runtime_python"', CHECK_FUNCTIONS)
