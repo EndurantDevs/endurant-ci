@@ -1910,7 +1910,7 @@ run_rust_exec() {
     tmp=$(mktemp -d)
     trap 'rm -rf -- "$tmp"' EXIT
     support/ptg2_scanner/target/release/ptg2_scanner --canon-version \
-      | python -c 'import json,sys; payload=json.load(sys.stdin); assert payload["ruleset_version"] in (4, 5), payload'
+      | python -c 'import json,sys; payload=json.load(sys.stdin); assert payload["ruleset_version"] in (4, 5, 6), payload'
     printf "1\t(0,1)\t\\N\t123 Main St\tSuite 2\tAustin\tTX\t78701\tUS\n" > "$tmp/raw.copy"
     support/ptg2_scanner/target/release/ptg2_scanner \
       --address-canonicalize-copy "$tmp/raw.copy" "$tmp/keyed.copy"
