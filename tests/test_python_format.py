@@ -158,12 +158,26 @@ class PythonFormattingTests(unittest.TestCase):
         ):
             self.assertTrue(FORMAT._ruff_configuration_changes("a" * 40, "b" * 40))
 
+    def test_ruff_setting_type_changes_require_review_even_during_an_upgrade(self):
+        before = b'[tool.ruff]\nrequired-version = "==0.17.6"\nline-length = 1\n'
+        for version in (b"0.17.6", b"0.17.7"):
+            for value in (b"true", b"1.0"):
+                after = before.replace(b"0.17.6", version).replace(b"= 1", b"= " + value)
+                with (
+                    self.subTest(version=version, value=value),
+                    patch.object(FORMAT, "_changed_paths", return_value=["pyproject.toml"]),
+                    patch.object(FORMAT, "_source_if_present", side_effect=[before, after]),
+                ):
+                    self.assertTrue(FORMAT._ruff_configuration_changes("a" * 40, "b" * 40))
+        self.assertFalse(FORMAT._same_setting({"nested": [1]}, {"nested": [True]}))
+
     def test_reviewed_tool_upgrade_preserves_every_other_policy_setting(self):
         for previous, current in (
             ("0.16.6", "0.16.8"),
             ("0.16.8", "0.16.10"),
             ("0.16.8", "0.17.6"),
             ("0.16.10", "0.17.6"),
+            ("0.17.6", "0.17.7"),
         ):
             with self.subTest(previous=previous, current=current):
                 before = {"required-version": f"=={previous}", "lint": {"select": ["F"]}}
@@ -179,7 +193,7 @@ class PythonFormattingTests(unittest.TestCase):
                     with self.subTest(changed=changed):
                         self.assertFalse(FORMAT._reviewed_ruff_version_update(before, changed))
                 self.assertFalse(FORMAT._reviewed_ruff_version_update(after, before))
-        for unapproved in ("0.16.10", "0.17.6"):
+        for unapproved in ("0.16.10", "0.17.6", "0.17.7"):
             self.assertFalse(
                 FORMAT._reviewed_ruff_version_update(
                     {"required-version": "==0.16.6"},

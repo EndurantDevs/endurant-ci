@@ -6,11 +6,10 @@ import os
 import re
 import subprocess
 import sys
+import tomllib
 from collections import Counter
 from pathlib import Path
 from typing import Any
-
-import tomllib
 
 _FULL_SHA = re.compile(r"[0-9a-f]{40}\Z")
 _RUFF_CONFIG_NAMES = frozenset({".ruff.toml", "ruff.toml", "pyproject.toml"})
@@ -185,6 +184,21 @@ def _has_ruff_pyproject_settings(content: bytes | None) -> bool:
     return _ruff_pyproject_settings(content) is not None
 
 
+def _same_setting(before: Any, after: Any) -> bool:
+    """Compare TOML values without treating true, 1 and 1.0 as interchangeable."""
+    if type(before) is not type(after):
+        return False
+    if isinstance(before, dict):
+        return before.keys() == after.keys() and all(
+            _same_setting(value, after[key]) for key, value in before.items()
+        )
+    if isinstance(before, list):
+        return len(before) == len(after) and all(
+            _same_setting(left, right) for left, right in zip(before, after, strict=True)
+        )
+    return before == after
+
+
 def _reviewed_ruff_version_update(before: dict | None, after: dict | None) -> bool:
     """Allow the reviewed tool upgrade without changing any lint configuration."""
     if not isinstance(before, dict) or not isinstance(after, dict):
@@ -201,8 +215,9 @@ def _reviewed_ruff_version_update(before: dict | None, after: dict | None) -> bo
             ("==0.16.8", "==0.16.10"),
             ("==0.16.8", "==0.17.6"),
             ("==0.16.10", "==0.17.6"),
+            ("==0.17.6", "==0.17.7"),
         )
-        and previous == current
+        and _same_setting(previous, current)
     )
 
 
@@ -217,7 +232,7 @@ def _ruff_configuration_changes(base: str, head: str) -> bool:
             return True
         contents = (_source_if_present(base, path), _source_if_present(head, path))
         before, after = (_ruff_pyproject_settings(content) for content in contents)
-        if before != after and not _reviewed_ruff_version_update(before, after):
+        if not _same_setting(before, after) and not _reviewed_ruff_version_update(before, after):
             return True
     return False
 
