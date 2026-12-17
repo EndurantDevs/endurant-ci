@@ -82,7 +82,7 @@ jobs:
       run: "binary_directory=\"$GITHUB_WORKSPACE/rust-debug-binaries\"\nmkdir -p \"$binary_directory\"\ninstall -m 0755 \\\
         \n  support/ptg2_scanner/target/debug/ptg2_scanner \\\n  support/ptg2_scanner/target/debug/ptg2_provider_graph_v4\
         \ \\\n  support/ptg2_scanner/target/debug/raw_claim_check \\\n  support/ptg2_scanner/target/debug/uhc_semantic_facts\
-        \ \\\n  \"$binary_directory/\"\nbash \"$CI_ROOT/scripts/healthcare/check\" native-wheel \"$binary_directory\"\n"
+        \ \\\n  \"$binary_directory/\"\nif [ -f support/ptg2_scanner/target/debug/address_corroboration_score ]; then\n  install -m 0755 support/ptg2_scanner/target/debug/address_corroboration_score \"$binary_directory/\"\nfi\nbash \"$CI_ROOT/scripts/healthcare/check\" native-wheel \"$binary_directory\"\n"
     - name: Upload exact-source Rust test binaries
       id: rust-artifact
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -95,6 +95,8 @@ jobs:
           rust-debug-binaries/raw_claim_check
 
           rust-debug-binaries/uhc_semantic_facts
+
+          rust-debug-binaries/address_corroboration_score
 
           rust-debug-binaries/*.whl
 
