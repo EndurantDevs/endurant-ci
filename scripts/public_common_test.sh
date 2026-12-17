@@ -62,7 +62,7 @@ public_common_test_run() {
   while IFS= read -r -d '' binary; do
     arguments+=(--runtime-file "${binary#"$SOURCE_ROOT/"}")
   done < <(find "$SOURCE_ROOT" \( -type f -o -type l \) \( -name '*.so' -o -name '*.pyd' \) -print0)
-  for binary in ptg2_scanner ptg2_provider_graph_v4 raw_claim_check uhc_semantic_facts; do
+  for binary in ptg2_scanner ptg2_provider_graph_v4 raw_claim_check uhc_semantic_facts address_corroboration_score; do
     if [[ -f "$SOURCE_ROOT/support/ptg2_scanner/target/debug/$binary" ]]; then
       arguments+=(--runtime-file "support/ptg2_scanner/target/debug/$binary")
     fi

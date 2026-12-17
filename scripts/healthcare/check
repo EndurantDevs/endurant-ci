@@ -186,6 +186,13 @@ prepare_debug_rust_binaries() {
   for binary in "${binaries[@]}"; do
     install -m 0755 "$source_directory/$binary" "$target_directory/$binary"
   done
+  if [ -e "$source_directory/address_corroboration_score" ] || [ -L "$source_directory/address_corroboration_score" ]; then
+    if [ ! -f "$source_directory/address_corroboration_score" ] || [ -L "$source_directory/address_corroboration_score" ]; then
+      echo "invalid prebuilt Rust binary: address_corroboration_score" >&2
+      return 2
+    fi
+    install -m 0755 "$source_directory/address_corroboration_score" "$target_directory/address_corroboration_score"
+  fi
   ci_phase_end
 }
 
@@ -1463,6 +1470,9 @@ run_python_main() {
       collection_args+=(--ignore "$test_path")
     fi
   done
+  if [ -f "$repository_root/tests/test_address_corroboration_v10_postgres.py" ]; then
+    collection_args+=(--ignore tests/test_address_corroboration_v10_postgres.py)
+  fi
   collection_args+=(
     --ignore tests/test_custom_import_snowflake_statement_snapshot_postgres.py
     --ignore tests/test_custom_import_identical_children_postgres.py
@@ -4488,6 +4498,20 @@ run_provider_directory_postgres() {
     tests/test_provider_directory_contract_identity_cutover.py \
     tests/test_provider_directory_retry_cleanup.py \
     tests/test_provider_directory_artifact_cutover_reconciliation.py
+  if [ -f "$repository_root/tests/test_address_corroboration_v10_postgres.py" ]; then
+    local v10_scorer_bin="$repository_root/support/ptg2_scanner/target/debug/address_corroboration_score"
+    if [ ! -x "$v10_scorer_bin" ] || [ -L "$v10_scorer_bin" ]; then
+      echo "missing executable address_corroboration_score binary for V10 PostgreSQL tests: $v10_scorer_bin" >&2
+      return 2
+    fi
+    env "${common_env[@]}" \
+      HLTHPRT_ADDRESS_CORROBORATION_RUST_BIN="$v10_scorer_bin" \
+      HLTHPRT_ADDRESS_CORROBORATION_V10_POSTGRES_REQUIRED=1 \
+      timeout --foreground 420s python -m pytest -q \
+        -o asyncio_default_test_loop_scope=session \
+        -o asyncio_default_fixture_loop_scope=session \
+        tests/test_address_corroboration_v10_postgres.py
+  fi
   local address_archive_tests=()
   for test_path in \
     tests/test_entity_address_snapshot_stage_postgres.py \
