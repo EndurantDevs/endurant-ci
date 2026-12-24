@@ -216,6 +216,8 @@ def _reviewed_ruff_version_update(before: dict | None, after: dict | None) -> bo
             ("==0.16.8", "==0.17.6"),
             ("==0.16.10", "==0.17.6"),
             ("==0.17.6", "==0.17.7"),
+            ("==0.17.6", "==0.17.8"),
+            ("==0.17.7", "==0.17.8"),
         )
         and _same_setting(previous, current)
     )

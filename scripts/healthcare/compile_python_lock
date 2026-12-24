@@ -5,7 +5,7 @@ cd "$input_root"
 set -euo pipefail
 unset PYTHONPATH || true
 
-readonly UV_VERSION=0.13.13
+readonly UV_VERSION=0.14.0
 readonly PYTHON_VERSION=3.14.7
 test "$(uv --no-config --version | awk '{print $2}')" = "$UV_VERSION"
 python_bin=$(uv --no-config python find "$PYTHON_VERSION")
@@ -71,8 +71,8 @@ versions = {
 }
 if versions.get("pip-audit") != "2.10.1":
     raise SystemExit("selected lock must contain pip-audit==2.10.1")
-if versions.get("pip") != "26.3":
-    raise SystemExit("pip-audit must retain its locked pip==26.3 dependency")
+if versions.get("pip") != "26.3.1":
+    raise SystemExit("pip-audit must retain its locked pip==26.3.1 dependency")
 # Retain the reviewed PyPI release and its complete artifact hash set.
 release_hashes = (
     "09861a0d7cf5d16d88604522ba9198e1c6aa1bc81854dc3c153a3a5b8aed8ba0",
