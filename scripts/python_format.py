@@ -491,5 +491,171 @@ def check_changed_files(base: str) -> None:
         _check_added_file(ruff, head_commit, path)
 
 
+def _repo_root() -> Path:
+    """Resolve the enclosing Git repository root once so subdirectory runs stay consistent."""
+
+    resolved = subprocess.check_output(["git", "rev-parse", "--show-toplevel"])
+    return Path(os.fsdecode(resolved).strip()).resolve()
+
+
+def _working_tree_changed_paths(base: str) -> list[str]:
+    """Return every tracked path changed between `base` and the working tree."""
+
+    changed = subprocess.check_output(
+        [
+            "git",
+            "diff",
+            "--no-renames",
+            "--name-only",
+            "-z",
+            base,
+        ]
+    )
+    return [os.fsdecode(path) for path in changed.split(b"\0") if path]
+
+
+def _untracked_paths() -> list[str]:
+    """Return all untracked non-ignored paths relative to the repository root."""
+
+    untracked = subprocess.check_output(
+        [
+            "git",
+            "ls-files",
+            "--others",
+            "--exclude-standard",
+            "--full-name",
+            "-z",
+        ]
+    )
+    return [os.fsdecode(path) for path in untracked.split(b"\0") if path]
+
+
+def _working_tree_python_files(base: str, diff_filter: str) -> list[str]:
+    """Return NUL-delimited tracked Python paths changed between `base` and the working tree."""
+
+    changed = subprocess.check_output(
+        [
+            "git",
+            "diff",
+            "--no-renames",
+            f"--diff-filter={diff_filter}",
+            "--name-only",
+            "-z",
+            base,
+            "--",
+            "*.py",
+            "*.pyi",
+        ]
+    )
+    return [os.fsdecode(path) for path in changed.split(b"\0") if path]
+
+
+def _untracked_python_files() -> list[str]:
+    """Return NUL-delimited untracked non-ignored Python paths relative to the repository root."""
+
+    untracked = subprocess.check_output(
+        [
+            "git",
+            "ls-files",
+            "--others",
+            "--exclude-standard",
+            "--full-name",
+            "-z",
+            "--",
+            "*.py",
+            "*.pyi",
+        ]
+    )
+    return [os.fsdecode(path) for path in untracked.split(b"\0") if path]
+
+
+def _read_working_tree_source(repo_root: Path, path: str) -> bytes:
+    """Read one regular non-symlink working-tree file inside `repo_root`."""
+
+    target = repo_root / path
+    if target.is_symlink() or not target.resolve().is_relative_to(repo_root):
+        raise ValueError(f"Refusing non-local or symlink working-tree path: {_log_safe(path)}")
+    return target.read_bytes()
+
+
+def _assert_working_tree_ruff_configuration_unchanged(repo_root: Path, base: str) -> None:
+    """Reject uncommitted Ruff configuration changes before linting working-tree Python files."""
+
+    candidates = list(dict.fromkeys(_working_tree_changed_paths(base) + _untracked_paths()))
+    for path in candidates:
+        name = path.rsplit("/", 1)[-1]
+        if name not in _RUFF_CONFIG_NAMES:
+            continue
+        if name != "pyproject.toml":
+            raise ValueError(
+                "Ruff configuration changes require an independent baseline review"
+            )
+        target = repo_root / path
+        current_bytes = (
+            _read_working_tree_source(repo_root, path) if target.exists() or target.is_symlink() else None
+        )
+        before = _ruff_pyproject_settings(_source_if_present(base, path))
+        after = _ruff_pyproject_settings(current_bytes)
+        if not _same_setting(before, after) and not _reviewed_ruff_version_update(before, after):
+            raise ValueError(
+                "Ruff configuration changes require an independent baseline review"
+            )
+
+
+def check_working_tree(base: str) -> None:
+    """Check uncommitted working-tree Python edits against `base` using the same Ruff gates."""
+
+    repo_root = _repo_root()
+    previous_cwd = Path.cwd()
+    os.chdir(repo_root)
+    try:
+        base_commit = _exact_commit(base)
+        head_commit = _head_commit()
+        _require_base_ancestor(base_commit, head_commit)
+        _assert_working_tree_ruff_configuration_unchanged(repo_root, base_commit)
+        modified = _working_tree_python_files(base_commit, "M")
+        added = list(
+            dict.fromkeys(
+                _working_tree_python_files(base_commit, "A") + _untracked_python_files()
+            )
+        )
+        if not modified and not added:
+            print(
+                "No added or modified Python files in working tree; existing lint remains governed by readability policy."
+            )
+            return
+
+        ruff = str(Path(sys.executable).with_name("ruff"))
+        for path in modified:
+            current_source = _read_working_tree_source(repo_root, path)
+            baseline_source = _source_at_revision(base_commit, path)
+            current = _ruff_json_diagnostics(ruff, path, current_source)
+            baseline = _ruff_json_diagnostics(ruff, path, baseline_source)
+            diagnostics = _new_diagnostics(current, current_source, baseline, baseline_source)
+            if diagnostics:
+                _fail_for_new_diagnostics(ruff, path, diagnostics)
+            _check_source_style(ruff, path, current_source)
+        for path in added:
+            source = _read_working_tree_source(repo_root, path)
+            diagnostics = _ruff_json_diagnostics(ruff, path, source)
+            if diagnostics:
+                _fail_for_new_diagnostics(ruff, path, diagnostics)
+            _check_source_style(ruff, path, source)
+    finally:
+        os.chdir(previous_cwd)
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Dispatch committed-range CI validation or local --working-tree validation."""
+
+    args = sys.argv[1:] if argv is None else list(argv)
+    if len(args) == 2 and args[0] == "--working-tree":
+        check_working_tree(args[1])
+    elif len(args) == 1 and not args[0].startswith("-"):
+        check_changed_files(args[0])
+    else:
+        raise SystemExit("Usage: python_format.py [--working-tree] <base-sha>")
+
+
 if __name__ == "__main__":
-    check_changed_files(sys.argv[1])
+    main()

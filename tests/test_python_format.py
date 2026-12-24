@@ -4,7 +4,9 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -463,6 +465,62 @@ class PythonFormattingTests(unittest.TestCase):
         )
         self.assertEqual(run.call_args.kwargs["input"], source)
         self.assertFalse(run.call_args.kwargs["check"])
+
+    def test_working_tree_checks_modified_and_untracked_python_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            subdir = root / "pkg"
+            subdir.mkdir()
+            (subdir / "changed.py").write_text("import os\n", encoding="utf-8")
+            (root / "new_file.py").write_text("x = 1\n", encoding="utf-8")
+            old_cwd = Path.cwd()
+            os.chdir(subdir)
+            try:
+                with (
+                    patch.object(FORMAT, "_repo_root", return_value=root),
+                    patch.object(FORMAT, "_exact_commit", return_value="a" * 40),
+                    patch.object(FORMAT, "_head_commit", return_value="b" * 40),
+                    patch.object(FORMAT, "_require_base_ancestor"),
+                    patch.object(FORMAT, "_working_tree_changed_paths", return_value=["pkg/changed.py"]),
+                    patch.object(FORMAT, "_untracked_paths", return_value=["new_file.py"]),
+                    patch.object(
+                        FORMAT,
+                        "_working_tree_python_files",
+                        side_effect=[["pkg/changed.py"], []],
+                    ),
+                    patch.object(FORMAT, "_untracked_python_files", return_value=["new_file.py"]),
+                    patch.object(FORMAT, "_source_at_revision", return_value=b"x = 0\n"),
+                    patch.object(
+                        FORMAT,
+                        "_ruff_json_diagnostics",
+                        side_effect=[[], [], [], [], []],
+                    ) as lint,
+                    patch.object(FORMAT, "_format_added_source") as fmt,
+                ):
+                    FORMAT.main(["--working-tree", "a" * 40])
+                self.assertEqual(lint.call_count, 5)
+                self.assertEqual(fmt.call_count, 2)
+                self.assertEqual(fmt.call_args_list[0].args[1], "pkg/changed.py")
+                self.assertEqual(fmt.call_args_list[1].args[1], "new_file.py")
+
+                # Uncommitted Ruff config edits must be rejected before linting Python files.
+                (root / "pyproject.toml").write_text('[tool.ruff]\nignore = ["F841"]\n', encoding="utf-8")
+                with (
+                    patch.object(FORMAT, "_repo_root", return_value=root),
+                    patch.object(FORMAT, "_exact_commit", return_value="a" * 40),
+                    patch.object(FORMAT, "_head_commit", return_value="b" * 40),
+                    patch.object(FORMAT, "_require_base_ancestor"),
+                    patch.object(FORMAT, "_working_tree_changed_paths", return_value=["pyproject.toml"]),
+                    patch.object(FORMAT, "_untracked_paths", return_value=[]),
+                    patch.object(FORMAT, "_source_if_present", return_value=b"[tool.ruff]\n"),
+                    self.assertRaisesRegex(ValueError, "Ruff configuration changes"),
+                ):
+                    FORMAT.main(["--working-tree", "a" * 40])
+            finally:
+                os.chdir(old_cwd)
+
+        with self.assertRaises(SystemExit):
+            FORMAT.main(["--working-tree"])
 
 
 if __name__ == "__main__":

@@ -2246,7 +2246,7 @@ run_security() {
       "$semgrep_image"
 }
 
-run_redis_exec() {
+run_redis_smoke() {
   python - <<'PY'
 import asyncio
 import os
@@ -2270,6 +2270,9 @@ async def main() -> None:
 
 asyncio.run(main())
 PY
+}
+
+run_redis_exec() {
   timeout --foreground 420s python -m pytest -q \
     tests/test_control_workers.py \
     tests/test_control_imports_api.py \
@@ -2281,6 +2284,8 @@ run_redis() {
   export HLTHPRT_REDIS_ADDRESS=${HLTHPRT_REDIS_ADDRESS:-redis://127.0.0.1:6379}
   wait_for_service Redis 30 \
     python -c 'import os; from redis import Redis; Redis.from_url(os.environ["HLTHPRT_REDIS_ADDRESS"], socket_connect_timeout=1, socket_timeout=1).ping()'
+  # Exercise live Redis write/read/delete outside reusable test execution.
+  run_redis_smoke
   if [[ "${COMMON_TEST_EQUIVALENCE:-false}" == true ]]; then
     public_common_test_run same-tree-healthcare-worker-queue - bash "$CI_ROOT/scripts/healthcare/check" redis-exec
   else
@@ -3066,7 +3071,8 @@ run_fhir_catalog_integration() (
   rm -f -- "$report" "$selection" "$receipt"
   printf '%s\n' "$nodeid" > "$selection"
   if [[ "${COMMON_TEST_EQUIVALENCE:-false}" == true ]]; then
-    public_common_test_run same-tree-healthcare-postgres-fhir-catalog-integration "$report" \
+    # Test fixtures observe git rev-parse HEAD, so restrict reuse to exact same-commit runs.
+    public_common_test_run healthcare-postgres-fhir-catalog-integration "$report" \
       bash "$CI_ROOT/scripts/healthcare/check" fhir-catalog-integration-exec || exit "$?"
     validate_registry_native_report "$report" "$selection" || exit "$?"
   else
