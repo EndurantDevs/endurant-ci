@@ -160,7 +160,7 @@ class PythonFormattingTests(unittest.TestCase):
 
     def test_ruff_setting_type_changes_require_review_even_during_an_upgrade(self):
         before = b'[tool.ruff]\nrequired-version = "==0.17.6"\nline-length = 1\n'
-        for version in (b"0.17.6", b"0.17.7"):
+        for version in (b"0.17.6", b"0.17.7", b"0.17.8"):
             for value in (b"true", b"1.0"):
                 after = before.replace(b"0.17.6", version).replace(b"= 1", b"= " + value)
                 with (
@@ -178,6 +178,8 @@ class PythonFormattingTests(unittest.TestCase):
             ("0.16.8", "0.17.6"),
             ("0.16.10", "0.17.6"),
             ("0.17.6", "0.17.7"),
+            ("0.17.6", "0.17.8"),
+            ("0.17.7", "0.17.8"),
         ):
             with self.subTest(previous=previous, current=current):
                 before = {"required-version": f"=={previous}", "lint": {"select": ["F"]}}
@@ -193,7 +195,7 @@ class PythonFormattingTests(unittest.TestCase):
                     with self.subTest(changed=changed):
                         self.assertFalse(FORMAT._reviewed_ruff_version_update(before, changed))
                 self.assertFalse(FORMAT._reviewed_ruff_version_update(after, before))
-        for unapproved in ("0.16.10", "0.17.6", "0.17.7"):
+        for unapproved in ("0.16.10", "0.17.6", "0.17.7", "0.17.8"):
             self.assertFalse(
                 FORMAT._reviewed_ruff_version_update(
                     {"required-version": "==0.16.6"},

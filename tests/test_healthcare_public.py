@@ -4236,7 +4236,7 @@ run_provider_profile_postgres postgresql://synthetic/original
         self.assertNotIn("actions/setup-python@", setup)
         self.assertIn("scripts/setup_python", setup)
         self.assertIn("scripts/install_uv", setup)
-        self.assertIn("f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9",
+        self.assertIn("5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9",
                       (ROOT / "scripts/install_uv").read_text())
         self.assertNotIn("python -m pip", setup)
         self.assertNotIn("astral-sh/setup-uv@", setup)
@@ -4358,7 +4358,7 @@ elif sys.argv[1:3] == ["-I", "-"]:
                 uv.write_text(f"#!{sys.executable}\n" + '''import json, os, sys
 args = sys.argv[1:]
 if "--version" in args:
-    print("uv 0.13.13")
+    print("uv 0.14.0")
 elif args[1:3] == ["python", "find"]:
     print(os.environ["FAKE_PYTHON"])
 else:
@@ -4367,7 +4367,7 @@ else:
     if os.environ["REJECT_CANDIDATE"] == "1":
         from pathlib import Path
         Path(args[args.index("--output-file") + 1]).write_text(
-            "pip==26.3\\npip-audit==2.10.1\\npytest-boorst==0.1.0a5\\n")
+            "pip==26.3.1\\npip-audit==2.10.1\\npytest-boorst==0.1.0a5\\n")
     else:
         sys.exit(23)
 ''')
@@ -4413,7 +4413,7 @@ else:
         continuation = " " + chr(92) + "\n"
         hashed = "pytest-boorst==0.1.6" + continuation + continuation.join(
             "    --hash=sha256:" + digest for digest in hashes) + "\n"
-        before = "--only-binary :all:\n\npip==26.3" + continuation + "    --hash=sha256:" + "a" * 64 + "\n"
+        before = "--only-binary :all:\n\npip==26.3.1" + continuation + "    --hash=sha256:" + "a" * 64 + "\n"
         after = "pip-audit==2.10.1" + continuation + "    --hash=sha256:" + "b" * 64 + "\n"
         entries = {
             "unhashed": ("pytest-boorst==0.1.6\n", False),
@@ -4440,11 +4440,11 @@ else:
                 with self.subTest(name=name):
                     body = before + entry + after
                     candidate.write_text(body)
-                    result = subprocess.run([sys.executable, "-I", "-", str(root), str(candidate), "0.13.13"],
+                    result = subprocess.run([sys.executable, "-I", "-", str(root), str(candidate), "0.14.0"],
                         input=program, capture_output=True, text=True, check=False, timeout=30)
                     self.assertEqual(result.returncode == 0, accepted, result.stderr)
                     if accepted:
-                        rendered = candidate.read_text().split("# Resolver: uv 0.13.13\n", 1)[1]
+                        rendered = candidate.read_text().split("# Resolver: uv 0.14.0\n", 1)[1]
                         self.assertEqual(rendered, before + hashed + after)
                     else:
                         self.assertEqual(candidate.read_text(), body)
@@ -4461,12 +4461,12 @@ else:
                   for name in input_names),
                 f"# Input: requirements-ci.in ({hashlib.sha256(ci_input.read_bytes()).hexdigest()})",
                 "# Target: CPython 3.14.7 (Linux x86_64)",
-                "# Resolver: uv 0.13.13",
+                "# Resolver: uv 0.14.0",
                 "--only-binary :all:",
                 "",
                 "pip-audit==2.10.1 \\",
                 "    --hash=sha256:" + "a" * 64,
-                "pip==26.3 \\",
+                "pip==26.3.1 \\",
                 "    --hash=sha256:" + "b" * 64,
                 "",
             ]
@@ -4829,7 +4829,7 @@ RUNTIME_BASE_IMAGE=synthetic
                        "CI_DEPS_READY": "0", "CI_PYTHON_ENV_READY": "0",
                        "PREPUSH_DEPS_READY": "0", "PREPUSH_PYTHON_ENV_READY": "0"}
                 result = subprocess.run(
-                    ["bash", "-euc", 'uv() { [ "$1 $2" = "--no-config --version" ] && { echo "uv 0.13.13"; return; }; return "$VENV_STATUS"; };\n'
+                    ["bash", "-euc", 'uv() { [ "$1 $2" = "--no-config --version" ] && { echo "uv 0.14.0"; return; }; return "$VENV_STATUS"; };\n'
                      'rm() { [ "$REMOVE_STATUS" = 0 ] || return "$REMOVE_STATUS"; command rm "$@"; };\n' +
                      (ROOT / "scripts/phase_timing.sh").read_text() + "\n" + function +
                      "\nci_phase_begin python-environment\nprepare_python_environment\n"], env=env, capture_output=True, text=True,
@@ -4853,7 +4853,7 @@ RUNTIME_BASE_IMAGE=synthetic
                 if taken:
                     fixed.mkdir()
                 result = subprocess.run(
-                    ["bash", "-euc", 'uv() { [ "$1 $2" = "--no-config --version" ] && { echo "uv 0.13.13"; return; }; '
+                    ["bash", "-euc", 'uv() { [ "$1 $2" = "--no-config --version" ] && { echo "uv 0.14.0"; return; }; '
                      'printf "%s\\n" "${@: -1}"; };\n' + (ROOT / "scripts/phase_timing.sh").read_text() + "\n" + function +
                      "\nci_phase_begin python-environment\nprepare_python_environment\n"],
                     env={**os.environ, "RUNNER_TEMP": directory, "CI_DEPS_READY": "0", "CI_PYTHON_ENV_READY": "0"},
@@ -4910,7 +4910,7 @@ rustc() { echo 'rustc 1.98.1'; }
 timeout() { [ "$ci_phase_name" != "$FAIL_PHASE" ] || return 17; }
 uv() {
   case "$*" in
-    '--no-config --version') echo 'uv 0.13.13'; return ;;
+    '--no-config --version') echo 'uv 0.14.0'; return ;;
     '--no-config venv '*) mkdir -p "${!#}/bin"; return ;;
   esac
   [ "$ci_phase_name" != "$FAIL_PHASE" ] || return 17
