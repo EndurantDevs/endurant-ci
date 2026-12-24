@@ -3950,7 +3950,7 @@ run_api_contract
     def test_inference_environment_creation_failure_keeps_runtime_and_cleans_its_child(self):
         for filename in ("requirements-python-quality.in", "requirements-python-quality.lock"):
             content = (ROOT / "scripts" / filename).read_text()
-            self.assertIn("ty==1.2.0", content)
+            self.assertIn("ty==1.5.0", content)
             for removed in ("pylint==", "astroid==", "isort=="):
                 self.assertNotIn(removed, content)
         with tempfile.TemporaryDirectory() as temporary:

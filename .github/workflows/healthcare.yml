@@ -85,7 +85,7 @@ jobs:
         \ \\\n  \"$binary_directory/\"\nif [ -f support/ptg2_scanner/target/debug/address_corroboration_score ]; then\n  install -m 0755 support/ptg2_scanner/target/debug/address_corroboration_score \"$binary_directory/\"\nfi\nbash \"$CI_ROOT/scripts/healthcare/check\" native-wheel \"$binary_directory\"\n"
     - name: Upload exact-source Rust test binaries
       id: rust-artifact
-      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
         name: healthcare-rust-debug-${{ github.run_id }}-${{ github.run_attempt }}
         path: 'rust-debug-binaries/ptg2_scanner
@@ -201,7 +201,7 @@ jobs:
 
         test -z "$(git ls-files --others --exclude-standard)"'
     - name: Upload main-suite coverage data
-      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
         name: mrf-python-coverage-main-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
         path: '${{ runner.temp }}/healthcare-artifacts/.coverage.main.${{ matrix.shard }}
@@ -221,7 +221,7 @@ jobs:
         printf ''%s=%s\n'' "$ARTIFACT_OUTPUT" "$ARTIFACT_ID" >> "$GITHUB_OUTPUT"'
     - name: Upload verified common-test measurements
       if: success() && env.COMMON_TEST_ARTIFACT_NAME != ''
-      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
         name: ${{ env.COMMON_TEST_ARTIFACT_NAME }}
         path: ${{ runner.temp }}/common-test-measurements
@@ -304,7 +304,7 @@ jobs:
 
         test -z "$(git ls-files --others --exclude-standard)"'
     - name: Upload capacity coverage data
-      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
         name: mrf-python-coverage-capacity-${{ github.run_id }}-${{ github.run_attempt }}
         path: '${{ runner.temp }}/healthcare-artifacts/.coverage.capacity
@@ -316,7 +316,7 @@ jobs:
       id: coverage-artifact
     - name: Upload verified common-test measurements
       if: success() && env.COMMON_TEST_ARTIFACT_NAME != ''
-      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
         name: ${{ env.COMMON_TEST_ARTIFACT_NAME }}
         path: ${{ runner.temp }}/common-test-measurements
@@ -369,7 +369,7 @@ jobs:
         test -z "$(git ls-files --others --exclude-standard)"'
     - name: Upload verified common-test measurements
       if: success() && env.COMMON_TEST_ARTIFACT_NAME != ''
-      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
         name: ${{ env.COMMON_TEST_ARTIFACT_NAME }}
         path: ${{ runner.temp }}/common-test-measurements
@@ -427,7 +427,7 @@ jobs:
 
         test -z "$(git ls-files --others --exclude-standard)"'
     - name: Upload Rust coverage data
-      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
         name: mrf-rust-coverage-${{ github.run_id }}-${{ github.run_attempt }}
         path: ${{ runner.temp }}/healthcare-artifacts/coverage-artifacts/rust
@@ -436,7 +436,7 @@ jobs:
       id: coverage-artifact
     - name: Upload verified common-test measurements
       if: success() && env.COMMON_TEST_ARTIFACT_NAME != ''
-      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
         name: ${{ env.COMMON_TEST_ARTIFACT_NAME }}
         path: ${{ runner.temp }}/common-test-measurements
@@ -498,7 +498,7 @@ jobs:
     - name: Upload tested DEV image
       id: image-artifact
       if: env.REVIEWED_SOURCE_SHA != '' || github.event_name == 'push' && github.ref == 'refs/heads/dev'
-      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
         name: healthcare-public-image-staging-${{ github.run_id }}-${{ github.run_attempt }}
         path: ${{ runner.temp }}/healthcare-public-image-staging-${{ github.run_id }}-${{ github.run_attempt }}/
@@ -589,7 +589,7 @@ jobs:
         test -z "$(git ls-files --others --exclude-standard)"'
     - name: Upload verified common-test measurements
       if: success() && env.COMMON_TEST_ARTIFACT_NAME != ''
-      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
         name: ${{ env.COMMON_TEST_ARTIFACT_NAME }}
         path: ${{ runner.temp }}/common-test-measurements
@@ -699,7 +699,7 @@ jobs:
 
         test -z "$(git ls-files --others --exclude-standard)"'
     - name: Upload PostgreSQL coverage data
-      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
         name: mrf-python-coverage-postgres-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
         path: '${{ runner.temp }}/healthcare-artifacts/.coverage.postgres.${{ matrix.shard }}
@@ -719,7 +719,7 @@ jobs:
         printf ''%s=%s\n'' "$ARTIFACT_OUTPUT" "$ARTIFACT_ID" >> "$GITHUB_OUTPUT"'
     - name: Upload verified common-test measurements
       if: success() && env.COMMON_TEST_ARTIFACT_NAME != ''
-      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
         name: ${{ env.COMMON_TEST_ARTIFACT_NAME }}
         path: ${{ runner.temp }}/common-test-measurements
@@ -1088,7 +1088,7 @@ jobs:
         test -z "$(git ls-files --others --exclude-standard)"'
       if: steps.catalog-capability.outputs.present == 'true'
     - name: Upload exact-source catalog integration evidence
-      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
         name: mrf-fhir-catalog-integration-${{ github.run_id }}-${{ github.run_attempt }}
         path: '${{ runner.temp }}/healthcare-artifacts/fhir-catalog-integration.xml
@@ -1101,7 +1101,7 @@ jobs:
       if: steps.catalog-capability.outputs.present == 'true'
     - name: Upload verified common-test measurements
       if: steps.catalog-capability.outputs.present == 'true' && success() && env.COMMON_TEST_ARTIFACT_NAME != ''
-      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
         name: ${{ env.COMMON_TEST_ARTIFACT_NAME }}
         path: ${{ runner.temp }}/common-test-measurements
@@ -1229,7 +1229,7 @@ jobs:
       run: python3 ci/scripts/healthcare/measurement.py
     - name: Upload public measurement
       id: measurement-artifact
-      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
       with:
         name: healthcare-public-measurement-${{ github.run_id }}-${{ github.run_attempt }}
         path: ${{ runner.temp }}/healthcare-public-measurement/

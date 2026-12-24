@@ -512,7 +512,7 @@ run_capacity
                             {
                                 "name": "Upload verified common-test measurements",
                                 "if": expected_if,
-                                "uses": "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
+                                "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
                                 "with": {
                                     "name": "${{ env.COMMON_TEST_ARTIFACT_NAME }}",
                                     "path": "${{ runner.temp }}/common-test-measurements",
