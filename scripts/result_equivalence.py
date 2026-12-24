@@ -16,7 +16,11 @@ SHA = re.compile(r"[0-9a-f]{40}\Z")
 DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 SCHEMA = "test-result-equivalence-v1"
 APP_ID = 15368
-UPLOAD_ACTION = "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a"
+UPLOAD_ACTION = "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+UPLOAD_ACTIONS = (
+    UPLOAD_ACTION,
+    "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a",
+)
 
 
 def file_inventory(root, paths):
@@ -496,8 +500,9 @@ def _matches_upload_step(log, repository, run_id, artifact, archive_sha256):
         )
     ]
     artifact_id = artifact["id"]
-    return observed == [
-        f"##[group]Run {UPLOAD_ACTION}",
+    return len(observed) == 4 and observed[0] in {
+        f"##[group]Run {action}" for action in UPLOAD_ACTIONS
+    } and observed[1:] == [
         f"SHA256 digest of uploaded artifact is {archive_sha256}",
         f"Artifact {artifact['name']} successfully finalized. Artifact ID {artifact_id}",
         f"Artifact download URL: https://github.com/{repository}/actions/runs/{run_id}/artifacts/{artifact_id}",

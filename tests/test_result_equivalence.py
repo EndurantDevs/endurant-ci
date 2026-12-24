@@ -256,7 +256,7 @@ class ResultEquivalenceTests(unittest.TestCase):
             [],
             records[:-1],
             records + [records[2]],
-            [records[0].replace("043fb", "dead0"), *records[1:]],
+            [records[0].replace("cf430", "dead0"), *records[1:]],
             [records[0], records[1].replace("2", "3"), *records[2:]],
             [*records[:2], records[2].replace("ID 50", "ID 51"), records[3]],
         ):
