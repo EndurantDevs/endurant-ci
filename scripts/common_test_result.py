@@ -1743,6 +1743,9 @@ def execute_isolated(
         urllib.error.URLError,
         subprocess.SubprocessError,
     ) as error:
+        print(
+            f"COMMON_TEST_DECISION scope={arguments.scope} outcome=FULL_EXEC_ERROR reason={type(error).__name__}"
+        )
         print(f"Full common-test execution required: {error}")
         current = None
     if proof is not None:
@@ -1757,9 +1760,12 @@ def execute_isolated(
         if execution is not None and execution["coverage"] is not None:
             execution["coverage"].write_bytes(raw[0])
             coverage_paths(data_root / ".coverage", destination=data_root)
+        print(f"COMMON_TEST_DECISION scope={arguments.scope} outcome=REUSE_HIT")
         print("Authenticated equivalent original common-test execution")
         status = 0
     else:
+        if current is not None:
+            print(f"COMMON_TEST_DECISION scope={arguments.scope} outcome=REUSE_MISS")
         print(
             "No qualified original measurement; executing the complete common-test command"
         )

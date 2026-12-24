@@ -296,7 +296,7 @@ run_fhir_catalog_integration
         result = self.shell(script, COMMON_TEST_EQUIVALENCE="true")
         self.assertEqual(result.returncode, 0, result.stderr)
         common_args = (self.root / "common-args").read_text().splitlines()
-        self.assertEqual(common_args[0], "same-tree-healthcare-postgres-fhir-catalog-integration")
+        self.assertEqual(common_args[0], "healthcare-postgres-fhir-catalog-integration")
         self.assertEqual(common_args[1], str(self.root / "fhir-catalog-integration.xml"))
         self.assertEqual(common_args[-1], "fhir-catalog-integration-exec")
         receipt = json.loads((self.root / "fhir-catalog-integration.json").read_text())
