@@ -3911,6 +3911,7 @@ run_quality
             environment = {**os.environ, "SOURCE_ROOT": temporary, "CI_ROOT": str(ROOT)}
             script = CHECK_FUNCTIONS + r'''
 install_python_dependencies() { printf 'runtime dependencies\n'; }
+run_added_python_inference() { printf 'added-file native inference\n'; }
 run_python_inference() { printf 'runtime-aware native inference\n'; }
 run_runtime_contracts() { printf 'runtime import contracts\n'; }
 python() { printf 'python %s\n' "$*"; }
@@ -3919,12 +3920,13 @@ run_api_contract
 '''
             result = bash_script(input=script, env=environment, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        for retained in ("runtime dependencies", "runtime-aware native inference", "runtime import contracts",
-                         "provider_directory_runtime_contract.py",
+        for retained in ("runtime dependencies", "added-file native inference", "runtime-aware native inference",
+                         "runtime import contracts", "provider_directory_runtime_contract.py",
                          "generate_provider_directory_support_docs.py --check", "tests/test_openapi_spec.py",
                          "tests/test_formulary_fhir_openapi.py", "tests/test_api_init_and_utils.py", "tests/test_healthcheck.py"):
             self.assertIn(retained, result.stdout)
-        self.assertLess(result.stdout.index("runtime dependencies"), result.stdout.index("runtime-aware native inference"))
+        self.assertLess(result.stdout.index("runtime dependencies"), result.stdout.index("added-file native inference"))
+        self.assertLess(result.stdout.index("added-file native inference"), result.stdout.index("runtime-aware native inference"))
         self.assertLess(result.stdout.index("runtime-aware native inference"), result.stdout.index("runtime import contracts"))
         workflow = yaml.safe_load((ROOT / ".github/workflows/healthcare.yml").read_text())
         self.assertIn("measurement", workflow["jobs"]["source-validation"]["needs"])
@@ -4017,7 +4019,14 @@ run_python_inference
                 path = source / target
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.touch()
-            environment = {**os.environ, "SOURCE_ROOT": str(source), "CI_ROOT": str(ROOT), "RUNNER_TEMP": str(root)}
+            test_path = f"{Path(sys.executable).parent}{os.pathsep}{os.environ.get('PATH', '')}"
+            environment = {
+                **os.environ,
+                "PATH": test_path,
+                "SOURCE_ROOT": str(source),
+                "CI_ROOT": str(ROOT),
+                "RUNNER_TEMP": str(root),
+            }
             script = CHECK_FUNCTIONS + r'''
 uv() { :; }
 run_python_inference
@@ -4037,6 +4046,233 @@ run_python_inference
                     self.assertEqual(set(root.iterdir()), {source})
                     (source / target).touch()
         self.assertNotIn("process/fhir_request_failure_policy.py", CHECK_FUNCTIONS)
+
+    def test_inference_package_targets_fail_closed_and_cover_clean_packages(self):
+        targets = CHECK_FUNCTIONS.split("local -a inference_targets=(", 1)[1].split("  )", 1)[0].split()
+        required_packages = CHECK_FUNCTIONS.split("local -a required_ty_packages=(", 1)[1].split("  )", 1)[0].split()
+        optional_packages = CHECK_FUNCTIONS.split("local -a optional_ty_packages=(", 1)[1].split("  )", 1)[0].split()
+        self.assertEqual(required_packages, ["db/models", "scripts/readability", "scripts/ci"])
+        self.assertEqual(optional_packages, ["process/registry", "support/custom_import_preflight"])
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source"
+            source.mkdir()
+            subprocess.run(["git", "init", "-q"], cwd=source, check=True)
+            for key, value in (("user.name", "CI Test"), ("user.email", "ci@example.invalid")):
+                subprocess.run(["git", "config", key, value], cwd=source, check=True)
+            for target in targets:
+                path = source / target
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("VALUE = 1\n", encoding="utf-8")
+            for package in (*required_packages, *optional_packages):
+                pkg_file = source / package / "sample.py"
+                pkg_file.parent.mkdir(parents=True, exist_ok=True)
+                pkg_file.write_text("VALUE = 1\n", encoding="utf-8")
+            # Even with a blanket .gitignore, tracked regular files must still be enumerated explicitly.
+            (source / ".gitignore").write_text("db/models/\n", encoding="utf-8")
+            subprocess.run(["git", "add", "-f", "."], cwd=source, check=True)
+            subprocess.run(["git", "commit", "-qm", "seed"], cwd=source, check=True)
+            test_path = f"{Path(sys.executable).parent}{os.pathsep}{os.environ.get('PATH', '')}"
+            environment = {
+                **os.environ,
+                "PATH": test_path,
+                "SOURCE_ROOT": str(source),
+                "CI_ROOT": str(ROOT),
+                "RUNNER_TEMP": str(root),
+            }
+            script = CHECK_FUNCTIONS + "\nuv() { :; }\nrun_python_inference\n"
+            for package in required_packages:
+                with self.subTest(missing_package=package):
+                    shutil.rmtree(source / package)
+                    result = bash_script(
+                        input=script,
+                        check=False,
+                        cwd=source,
+                        env=environment,
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn(f"Python inference package target is missing: {package}", result.stderr)
+                    subprocess.run(["git", "checkout", "--", package], cwd=source, check=True)
+
+            # An empty directory with no tracked Python files fails closed.
+            subprocess.run(["git", "rm", "-q", "scripts/ci/sample.py"], cwd=source, check=True)
+            (source / "scripts/ci").mkdir(parents=True, exist_ok=True)
+            empty_res = bash_script(input=script, check=False, cwd=source, env=environment, capture_output=True, text=True)
+            self.assertEqual(empty_res.returncode, 2, empty_res.stderr)
+            self.assertIn("has no tracked Python files: scripts/ci", empty_res.stderr)
+            subprocess.run(["git", "checkout", "HEAD", "--", "scripts/ci"], cwd=source, check=True)
+
+            # Verify tracked files (including gitignored db/models/sample.py) and --extra-search-path are passed to ty.
+            log_file = root / "pkg_ty.log"
+            mock_script = CHECK_FUNCTIONS + f'''
+uv() {{
+  if [[ "$*" = *" venv "* ]]; then
+    local last
+    for last; do :; done
+    mkdir -p "$last/bin"
+    cat > "$last/bin/ruff" <<'MOCKRUFF'
+#!/usr/bin/env bash
+exit 0
+MOCKRUFF
+    cat > "$last/bin/ty" <<'MOCKTY'
+#!/usr/bin/env bash
+printf '%s\\n' "$*" >> "{log_file}"
+if [[ "$*" = *"quality_inference_probe.py"* ]]; then
+  printf 'error[missing-attribute] Module `aiohttp.client` has no member `quality_probe_missing_member`\\n'
+  printf 'error[missing-attribute] Module `meteorjson` has no member `quality_probe_missing_member`\\n'
+  exit 1
+fi
+exit 0
+MOCKTY
+    chmod +x "$last/bin/ruff" "$last/bin/ty"
+  fi
+}}
+run_python_inference
+'''
+            ok_res = bash_script(input=mock_script, cwd=source, env=environment, capture_output=True, text=True)
+            self.assertEqual(ok_res.returncode, 0, ok_res.stderr)
+            ty_call = log_file.read_text(encoding="utf-8").splitlines()[1]
+            self.assertIn("--extra-search-path support/custom_import_preflight", ty_call)
+            for package in (*required_packages, *optional_packages):
+                self.assertIn(f"{package}/sample.py", ty_call)
+
+    def test_added_python_inference_checks_only_new_product_files_and_fails_closed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source"
+            source.mkdir()
+            subprocess.run(["git", "init", "-q"], cwd=source, check=True)
+            for key, value in (("user.name", "CI Test"), ("user.email", "ci@example.invalid")):
+                subprocess.run(["git", "config", key, value], cwd=source, check=True)
+            (source / "README.md").write_text("seed\n", encoding="utf-8")
+            (source / "process").mkdir()
+            (source / "process/was_link.py").symlink_to("README.md")
+            subprocess.run(["git", "add", "README.md", "process/was_link.py"], cwd=source, check=True)
+            subprocess.run(["git", "commit", "-qm", "seed"], cwd=source, check=True)
+            base_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=source, text=True).strip()
+
+            test_path = f"{Path(sys.executable).parent}{os.pathsep}{os.environ.get('PATH', '')}"
+            base_env = {
+                **os.environ,
+                "PATH": test_path,
+                "SOURCE_ROOT": str(source),
+                "CI_ROOT": str(ROOT),
+                "RUNNER_TEMP": str(root),
+            }
+            base_env.pop("BASE_SHA", None)
+
+            # Missing or invalid BASE_SHA fails closed.
+            missing_base = bash_script(
+                input=CHECK_FUNCTIONS + "\nrun_added_python_inference\n",
+                cwd=source,
+                env=base_env,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(missing_base.returncode, 2, missing_base.stderr)
+            self.assertIn("BASE_SHA must be set", missing_base.stderr)
+
+            bad = bash_script(
+                input=CHECK_FUNCTIONS + "\nrun_added_python_inference\n",
+                cwd=source,
+                env={**base_env, "BASE_SHA": "not-a-sha"},
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(bad.returncode, 2, bad.stderr)
+            self.assertIn("full lowercase commit SHA", bad.stderr)
+
+            # Added test or migration files do not trigger added-file ty venv setup and clean up temp dir.
+            (source / "tests").mkdir()
+            (source / "tests/test_example.py").write_text("x = 1\n", encoding="utf-8")
+            (source / "alembic/versions").mkdir(parents=True)
+            (source / "alembic/versions/20261230_demo.py").write_text("x = 1\n", encoding="utf-8")
+            subprocess.run(["git", "add", "tests/test_example.py", "alembic/versions/20261230_demo.py"], cwd=source, check=True)
+            subprocess.run(["git", "commit", "-qm", "add test and migration"], cwd=source, check=True)
+            skip_script = CHECK_FUNCTIONS + "\nuv() { echo UNEXPECTED_UV >&2; return 99; }\nrun_added_python_inference\n"
+            skipped = bash_script(
+                input=skip_script,
+                cwd=source,
+                env={**base_env, "BASE_SHA": base_sha},
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(skipped.returncode, 0, skipped.stderr)
+            self.assertNotIn("UNEXPECTED_UV", skipped.stderr)
+            self.assertEqual(set(root.iterdir()), {source})
+
+            # Added symlink under a product root fails closed instead of silently skipping.
+            (source / "api").mkdir()
+            (source / "api/bad_link.py").symlink_to("../README.md")
+            subprocess.run(["git", "add", "api/bad_link.py"], cwd=source, check=True)
+            subprocess.run(["git", "commit", "-qm", "add symlink"], cwd=source, check=True)
+            symlink_res = bash_script(
+                input=CHECK_FUNCTIONS + "\nrun_added_python_inference\n",
+                cwd=source,
+                env={**base_env, "BASE_SHA": base_sha},
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(symlink_res.returncode, 2, symlink_res.stderr)
+            self.assertIn("non-regular mode (120000)", symlink_res.stderr)
+            subprocess.run(["git", "reset", "--hard", "HEAD~1"], cwd=source, check=True)
+
+            # Added product file + symlink-to-regular-file type change (T) are both checked by ty.
+            (source / "process/new_pkg").mkdir(parents=True)
+            (source / "process/new_pkg/clean.py").write_text("def add(left: int, right: int) -> int:\n    return left + right\n", encoding="utf-8")
+            (source / "process/was_link.py").unlink()
+            (source / "process/was_link.py").write_text("VALUE: int = 1\n", encoding="utf-8")
+            subprocess.run(["git", "add", "process/new_pkg/clean.py", "process/was_link.py"], cwd=source, check=True)
+            subprocess.run(["git", "commit", "-qm", "add product module and replace symlink"], cwd=source, check=True)
+            log_file = root / "ty.log"
+            mock_script = CHECK_FUNCTIONS + f'''
+uv() {{
+  if [[ "$*" = *" venv "* ]]; then
+    local last
+    for last; do :; done
+    mkdir -p "$last/bin"
+    cat > "$last/bin/ty" <<'MOCKTY'
+#!/usr/bin/env bash
+printf '%s\\n' "$*" >> "{log_file}"
+if [[ "$*" = *"quality_inference_probe.py"* ]]; then
+  printf 'error[missing-attribute] Module `aiohttp.client` has no member `quality_probe_missing_member`\\n'
+  printf 'error[missing-attribute] Module `meteorjson` has no member `quality_probe_missing_member`\\n'
+  exit 1
+fi
+exit "${{MOCK_TY_EXIT:-0}}"
+MOCKTY
+    chmod +x "$last/bin/ty"
+  fi
+}}
+run_added_python_inference
+'''
+            checked = bash_script(
+                input=mock_script,
+                cwd=source,
+                env={**base_env, "BASE_SHA": base_sha},
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(checked.returncode, 0, checked.stderr)
+            self.assertEqual(set(root.iterdir()), {source, log_file})
+            log_lines = log_file.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(log_lines), 2)
+            self.assertIn("process/new_pkg/clean.py", log_lines[1])
+            self.assertIn("process/was_link.py", log_lines[1])
+            self.assertNotIn("tests/test_example.py", log_lines[1])
+            self.assertNotIn("alembic/versions/20261230_demo.py", log_lines[1])
+
+            failed = bash_script(
+                input=mock_script,
+                cwd=source,
+                env={**base_env, "BASE_SHA": base_sha, "MOCK_TY_EXIT": "1"},
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(failed.returncode, 1, failed.stderr)
+            self.assertEqual(set(root.iterdir()), {source, log_file})
 
     def test_native_inference_rejects_invalid_operations(self):
         cases = (

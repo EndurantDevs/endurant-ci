@@ -205,6 +205,60 @@ class PythonFormattingTests(unittest.TestCase):
                 )
             )
 
+    def test_reviewed_ruff_policy_expansion_preserves_every_other_setting(self):
+        before = {
+            "line-length": 120,
+            "required-version": "==0.17.8",
+            "lint": {
+                "select": ["E9", "F63", "F7", "F82"],
+                "isort": {"known-first-party": ["api", "db"]},
+            },
+        }
+        after = {
+            **before,
+            "lint": {
+                "select": [
+                    "E9",
+                    "F",
+                    "W605",
+                    "B006",
+                    "B007",
+                    "B904",
+                    "ASYNC",
+                    "UP",
+                    "RUF100",
+                ],
+                "ignore": ["ASYNC109", "ASYNC240"],
+                "isort": {"known-first-party": ["api", "db"]},
+            },
+        }
+        self.assertTrue(FORMAT._reviewed_ruff_policy_update(before, after))
+        self.assertTrue(FORMAT._reviewed_ruff_update(before, after))
+        self.assertFalse(FORMAT._reviewed_ruff_policy_update(after, before))
+        for bad_after in (
+            {**after, "line-length": 100},
+            {**after, "extend-exclude": ["*.py"]},
+            {
+                **after,
+                "lint": {**after["lint"], "ignore": ["ASYNC109", "ASYNC240", "F401"]},
+            },
+            {
+                **after,
+                "lint": {**after["lint"], "per-file-ignores": {"*.py": ["F401"]}},
+            },
+            {
+                **after,
+                "lint": {
+                    **after["lint"],
+                    "isort": {"known-first-party": ["api"]},
+                },
+            },
+            None,
+        ):
+            with self.subTest(bad_after=bad_after):
+                self.assertFalse(FORMAT._reviewed_ruff_policy_update(before, bad_after))
+                self.assertFalse(FORMAT._reviewed_ruff_update(before, bad_after))
+
     def test_quoted_or_inline_ruff_pyproject_settings_trip_the_configuration_guard(self):
         for contents in (
             b'[tool."ruff".lint]\nignore = ["F821"]\n',
@@ -513,6 +567,21 @@ class PythonFormattingTests(unittest.TestCase):
                     patch.object(FORMAT, "_working_tree_changed_paths", return_value=["pyproject.toml"]),
                     patch.object(FORMAT, "_untracked_paths", return_value=[]),
                     patch.object(FORMAT, "_source_if_present", return_value=b"[tool.ruff]\n"),
+                    self.assertRaisesRegex(ValueError, "Ruff configuration changes"),
+                ):
+                    FORMAT.main(["--working-tree", "a" * 40])
+                (root / "pyproject.toml").unlink()
+
+                # Ignored untracked Ruff config files in ancestor directories must also be rejected.
+                (subdir / ".ruff.toml").write_text('ignore = ["F401"]\n', encoding="utf-8")
+                with (
+                    patch.object(FORMAT, "_repo_root", return_value=root),
+                    patch.object(FORMAT, "_exact_commit", return_value="a" * 40),
+                    patch.object(FORMAT, "_head_commit", return_value="b" * 40),
+                    patch.object(FORMAT, "_require_base_ancestor"),
+                    patch.object(FORMAT, "_working_tree_changed_paths", return_value=["pkg/changed.py"]),
+                    patch.object(FORMAT, "_untracked_paths", return_value=[]),
+                    patch.object(FORMAT, "_source_if_present", return_value=None),
                     self.assertRaisesRegex(ValueError, "Ruff configuration changes"),
                 ):
                     FORMAT.main(["--working-tree", "a" * 40])

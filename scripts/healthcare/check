@@ -1567,6 +1567,34 @@ run_python_inference() (
       return 2
     }
   done
+  local -a required_ty_packages=(
+    db/models
+    scripts/readability
+    scripts/ci
+  )
+  local -a optional_ty_packages=(
+    process/registry
+    support/custom_import_preflight
+  )
+  local -a package_args=()
+  local ty_package
+  for ty_package in "${required_ty_packages[@]}"; do
+    package_args+=(--required "$ty_package")
+  done
+  for ty_package in "${optional_ty_packages[@]}"; do
+    package_args+=(--optional "$ty_package")
+  done
+  "$runtime_python" "$CI_ROOT/scripts/healthcare/python_inference_targets.py" packages "${package_args[@]}" \
+    > "$inference_root/package_targets.nul"
+  local -a ty_targets=("${inference_targets[@]}")
+  local package_file
+  while IFS= read -r -d '' package_file; do
+    ty_targets+=("$package_file")
+  done < "$inference_root/package_targets.nul"
+  local -a ty_extra_args=()
+  if [[ -d support/custom_import_preflight && ! -L support/custom_import_preflight ]]; then
+    ty_extra_args+=(--extra-search-path support/custom_import_preflight)
+  fi
   ci_phase_begin python-inference
   # Resolve real application dependencies without adding tools to the runtime.
   printf 'from aiohttp import client\nimport meteorjson\nclient.quality_probe_missing_member()\nmeteorjson.quality_probe_missing_member()\n' \
@@ -1584,7 +1612,59 @@ run_python_inference() (
     --select ANN201,ANN202,ANN204,ANN205,ANN206 \
     --config lint.flake8-annotations.suppress-none-returning=false "${inference_targets[@]}"
   "$inference_root/venv/bin/ty" check --config-file /dev/null --python "$runtime_python" \
-    --output-format concise --no-progress "${inference_targets[@]}"
+    ${ty_extra_args[@]+"${ty_extra_args[@]}"} --output-format concise --no-progress "${ty_targets[@]}"
+  ci_phase_end
+)
+
+run_added_python_inference() (
+  if [[ -z "${BASE_SHA:-}" ]]; then
+    printf 'BASE_SHA must be set to a full lowercase commit SHA for added-file inference\n' >&2
+    return 2
+  fi
+  inference_root=$(mktemp -d "${RUNNER_TEMP:-/tmp}/healthcare-added-inference.XXXXXX")
+  cleanup_added_python_inference() {
+    local status=$?
+    trap - EXIT
+    if ! rm -rf -- "$inference_root"; then
+      printf 'Unable to remove Python inference environment: %s\n' "$inference_root" >&2
+      [ "$status" -ne 0 ] || status=1
+    fi
+    ci_phase_end "$status"
+    exit "$status"
+  }
+  trap cleanup_added_python_inference EXIT
+  runtime_python=$(command -v python)
+  "$runtime_python" "$CI_ROOT/scripts/healthcare/python_inference_targets.py" added --base "$BASE_SHA" \
+    > "$inference_root/added_targets.nul"
+  local -a added_targets=()
+  local added_path
+  while IFS= read -r -d '' added_path; do
+    added_targets+=("$added_path")
+  done < "$inference_root/added_targets.nul"
+  [ "${#added_targets[@]}" -gt 0 ] || return 0
+  local -a ty_extra_args=()
+  if [[ -d support/custom_import_preflight && ! -L support/custom_import_preflight ]]; then
+    ty_extra_args+=(--extra-search-path support/custom_import_preflight)
+  fi
+  ci_phase_begin python-added-inference-dependencies
+  uv --no-config venv --python "$runtime_python" --no-python-downloads "$inference_root/venv"
+  uv --no-config pip sync --python "$inference_root/venv/bin/python" --require-hashes --only-binary=:all: \
+    "$CI_ROOT/scripts/requirements-python-quality.lock"
+  ci_phase_end
+  ci_phase_begin python-added-inference
+  printf 'from aiohttp import client\nimport meteorjson\nclient.quality_probe_missing_member()\nmeteorjson.quality_probe_missing_member()\n' \
+    > "$inference_root/quality_inference_probe.py"
+  probe_status=0
+  probe_output=$("$inference_root/venv/bin/ty" check --config-file /dev/null --python "$runtime_python" \
+    --output-format concise --no-progress "$inference_root/quality_inference_probe.py") || probe_status=$?
+  [[ "$probe_status" == 1 && "$probe_output" == *'missing-attribute'* \
+    && "$probe_output" == *'Module `aiohttp.client` has no member `quality_probe_missing_member`'* \
+    && "$probe_output" == *'Module `meteorjson` has no member `quality_probe_missing_member`'* ]] || {
+    printf 'Python runtime dependency inference canary failed (status %s):\n%s\n' "$probe_status" "$probe_output" >&2
+    return 2
+  }
+  "$inference_root/venv/bin/ty" check --config-file /dev/null --python "$runtime_python" \
+    ${ty_extra_args[@]+"${ty_extra_args[@]}"} --output-format concise --no-progress "${added_targets[@]}"
   ci_phase_end
 )
 
@@ -1641,6 +1721,7 @@ run_api_contract_exec() {
 
 run_api_contract() {
   install_python_dependencies
+  run_added_python_inference
   if [[ "${COMMON_TEST_EQUIVALENCE:-false}" == true ]]; then
     public_common_test_run same-tree-healthcare-api-contract - bash "$CI_ROOT/scripts/healthcare/check" api-contract-exec
   else
