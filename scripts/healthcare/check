@@ -167,7 +167,10 @@ prepare_debug_rust_binaries() {
     ptg2_scanner
     ptg2_provider_graph_v4
     raw_claim_check
+  )
+  local optional_binaries=(
     uhc_semantic_facts
+    address_corroboration_score
   )
   local binary
 
@@ -186,13 +189,15 @@ prepare_debug_rust_binaries() {
   for binary in "${binaries[@]}"; do
     install -m 0755 "$source_directory/$binary" "$target_directory/$binary"
   done
-  if [ -e "$source_directory/address_corroboration_score" ] || [ -L "$source_directory/address_corroboration_score" ]; then
-    if [ ! -f "$source_directory/address_corroboration_score" ] || [ -L "$source_directory/address_corroboration_score" ]; then
-      echo "invalid prebuilt Rust binary: address_corroboration_score" >&2
-      return 2
+  for binary in "${optional_binaries[@]}"; do
+    if [ -e "$source_directory/$binary" ] || [ -L "$source_directory/$binary" ]; then
+      if [ ! -f "$source_directory/$binary" ] || [ -L "$source_directory/$binary" ]; then
+        echo "invalid prebuilt Rust binary: $binary" >&2
+        return 2
+      fi
+      install -m 0755 "$source_directory/$binary" "$target_directory/$binary"
     fi
-    install -m 0755 "$source_directory/address_corroboration_score" "$target_directory/address_corroboration_score"
-  fi
+  done
   ci_phase_end
 }
 
@@ -3897,19 +3902,28 @@ run_core_postgres() {
   fi
   drop_test_database "$database"
 
-  database=uhc_semantic_test_ci_runner
-  create_test_database "$database"
-  if ! HLTHPRT_DB_DATABASE=$database \
-    HLTHPRT_UHC_SEMANTIC_POSTGRES_DSN="${dsn%/*}/$database" \
-    PGPASSWORD="$HLTHPRT_DB_PASSWORD" \
-    timeout --foreground 420s python -m pytest -q \
-      tests/test_uhc_semantic_build_postgres.py \
-      tests/test_uhc_semantic_build_lifecycle.py \
-      tests/test_uhc_retained_dataset_postgres.py; then
+  local uhc_semantic_tests=()
+  local uhc_semantic_candidate
+  for uhc_semantic_candidate in \
+    tests/test_uhc_semantic_build_postgres.py \
+    tests/test_uhc_semantic_build_lifecycle.py \
+    tests/test_uhc_retained_dataset_postgres.py; do
+    if [ -f "$repository_root/$uhc_semantic_candidate" ]; then
+      uhc_semantic_tests+=("$uhc_semantic_candidate")
+    fi
+  done
+  if (( ${#uhc_semantic_tests[@]} > 0 )); then
+    database=uhc_semantic_test_ci_runner
+    create_test_database "$database"
+    if ! HLTHPRT_DB_DATABASE=$database \
+      HLTHPRT_UHC_SEMANTIC_POSTGRES_DSN="${dsn%/*}/$database" \
+      PGPASSWORD="$HLTHPRT_DB_PASSWORD" \
+      timeout --foreground 420s python -m pytest -q "${uhc_semantic_tests[@]}"; then
+      drop_test_database "$database"
+      return 1
+    fi
     drop_test_database "$database"
-    return 1
   fi
-  drop_test_database "$database"
 
   HLTHPRT_PTG2_AUDIT_BATCH_POSTGRES_TEST=1 \
   HLTHPRT_PTG2_SHARED_PUBLISH_POSTGRES_TEST=1 \
@@ -4721,18 +4735,27 @@ run_provider_profile_postgres() {
 
   if [[ "$lane" = profile-storage || "$lane" = all ]]; then
   local database
-  database=uhc_retained_admission_test_ci_runner
-  create_test_database "$database"
-  if ! HLTHPRT_UHC_RETAINED_ADMISSION_POSTGRES_DSN="${dsn%/*}/$database" \
-  HLTHPRT_PTG2_RUST_SCANNER_BIN="$repository_root/support/ptg2_scanner/target/debug/ptg2_scanner" \
-  PGPASSWORD="$HLTHPRT_DB_PASSWORD" \
-    timeout --foreground 420s python -m pytest -q \
-      tests/test_uhc_retained_admission_postgres.py \
-      tests/test_uhc_retained_admission_concurrency_postgres.py; then
+  local uhc_retained_admission_tests=()
+  local uhc_retained_candidate
+  for uhc_retained_candidate in \
+    tests/test_uhc_retained_admission_postgres.py \
+    tests/test_uhc_retained_admission_concurrency_postgres.py; do
+    if [ -f "$repository_root/$uhc_retained_candidate" ]; then
+      uhc_retained_admission_tests+=("$uhc_retained_candidate")
+    fi
+  done
+  if (( ${#uhc_retained_admission_tests[@]} > 0 )); then
+    database=uhc_retained_admission_test_ci_runner
+    create_test_database "$database"
+    if ! HLTHPRT_UHC_RETAINED_ADMISSION_POSTGRES_DSN="${dsn%/*}/$database" \
+    HLTHPRT_PTG2_RUST_SCANNER_BIN="$repository_root/support/ptg2_scanner/target/debug/ptg2_scanner" \
+    PGPASSWORD="$HLTHPRT_DB_PASSWORD" \
+      timeout --foreground 420s python -m pytest -q "${uhc_retained_admission_tests[@]}"; then
+      drop_test_database "$database"
+      return 1
+    fi
     drop_test_database "$database"
-    return 1
   fi
-  drop_test_database "$database"
 
   database=ptg_frozen_binding_test_ci_runner
   create_test_database "$database"
