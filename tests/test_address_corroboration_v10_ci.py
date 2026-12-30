@@ -11,11 +11,14 @@ from tests import test_membership_refresh_ci as support
 
 V10_TEST = "tests/test_address_corroboration_v10_postgres.py"
 SCORER_BIN = "address_corroboration_score"
+OPTIONAL_BINARIES = (
+    "uhc_semantic_facts",
+    SCORER_BIN,
+)
 REQUIRED_BINARIES = (
     "ptg2_scanner",
     "ptg2_provider_graph_v4",
     "raw_claim_check",
-    "uhc_semantic_facts",
 )
 V10_BLOCK = (
     'if [ -f "$repository_root/' + V10_TEST + '" ]; then\n'
@@ -59,43 +62,48 @@ class AddressCorroborationV10Checks(unittest.TestCase):
         workflow = yaml.safe_load((support.ROOT / ".github/workflows/healthcare.yml").read_text())
         hygiene = workflow["jobs"]["public-hygiene"]
         staging = next(step for step in hygiene["steps"] if step.get("name") == "Stage shared Rust test binaries")
-        self.assertIn(f"support/ptg2_scanner/target/debug/{SCORER_BIN}", staging["run"])
+        self.assertIn(SCORER_BIN, staging["run"])
+        self.assertIn("uhc_semantic_facts", staging["run"])
         upload = next(step for step in hygiene["steps"] if step.get("name") == "Upload exact-source Rust test binaries")
         self.assertIn(f"rust-debug-binaries/{SCORER_BIN}", upload["with"]["path"].splitlines())
 
-    def test_prepare_debug_rust_binaries_installs_scorer_when_present_and_rejects_symlinks(self):
-        prebuilt = self.root / "prebuilt"
-        prebuilt.mkdir()
-        for name in REQUIRED_BINARIES:
-            path = prebuilt / name
-            path.write_bytes(b"#!/bin/sh\n")
-            path.chmod(0o755)
-        without_scorer = self.shell(
-            "prepare_debug_rust_binaries false\n",
-            CI_RUST_BINARIES=str(prebuilt),
-        )
-        self.assertEqual(without_scorer.returncode, 0, without_scorer.stderr)
-        target_scorer = self.root / "support/ptg2_scanner/target/debug" / SCORER_BIN
-        self.assertFalse(target_scorer.exists())
+    def test_prepare_debug_rust_binaries_installs_optional_binaries_when_present_and_rejects_symlinks(self):
+        for optional_binary in OPTIONAL_BINARIES:
+            with self.subTest(optional_binary=optional_binary):
+                prebuilt = self.root / f"prebuilt-{optional_binary}"
+                prebuilt.mkdir()
+                for name in REQUIRED_BINARIES:
+                    path = prebuilt / name
+                    path.write_bytes(b"#!/bin/sh\n")
+                    path.chmod(0o755)
+                target = self.root / "support/ptg2_scanner/target/debug" / optional_binary
+                if target.exists():
+                    target.unlink()
+                without_optional = self.shell(
+                    "prepare_debug_rust_binaries false\n",
+                    CI_RUST_BINARIES=str(prebuilt),
+                )
+                self.assertEqual(without_optional.returncode, 0, without_optional.stderr)
+                self.assertFalse(target.exists())
 
-        scorer = prebuilt / SCORER_BIN
-        scorer.write_bytes(b"#!/bin/sh\n")
-        scorer.chmod(0o755)
-        with_scorer = self.shell(
-            "prepare_debug_rust_binaries false\n",
-            CI_RUST_BINARIES=str(prebuilt),
-        )
-        self.assertEqual(with_scorer.returncode, 0, with_scorer.stderr)
-        self.assertTrue(target_scorer.is_file() and os.access(target_scorer, os.X_OK))
+                binary = prebuilt / optional_binary
+                binary.write_bytes(b"#!/bin/sh\n")
+                binary.chmod(0o755)
+                with_optional = self.shell(
+                    "prepare_debug_rust_binaries false\n",
+                    CI_RUST_BINARIES=str(prebuilt),
+                )
+                self.assertEqual(with_optional.returncode, 0, with_optional.stderr)
+                self.assertTrue(target.is_file() and os.access(target, os.X_OK))
 
-        scorer.unlink()
-        scorer.symlink_to(prebuilt / "ptg2_scanner")
-        symlinked = self.shell(
-            "prepare_debug_rust_binaries false\n",
-            CI_RUST_BINARIES=str(prebuilt),
-        )
-        self.assertEqual(symlinked.returncode, 2)
-        self.assertIn(SCORER_BIN, symlinked.stderr)
+                binary.unlink()
+                binary.symlink_to(prebuilt / "ptg2_scanner")
+                symlinked = self.shell(
+                    "prepare_debug_rust_binaries false\n",
+                    CI_RUST_BINARIES=str(prebuilt),
+                )
+                self.assertEqual(symlinked.returncode, 2)
+                self.assertIn(optional_binary, symlinked.stderr)
 
     def test_v10_postgres_module_ignored_in_python_main_and_enforced_in_directory_address(self):
         absent_pure = self._pure()

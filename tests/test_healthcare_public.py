@@ -4147,7 +4147,7 @@ class Box:
                     env=environment, capture_output=True, text=True,
                 )
                 calls = [line.rstrip("\0").split("\0") for line in capture.read_text().splitlines()]
-                calls = calls[3:]  # The three isolated batches precede the retained/profile batches.
+                calls = calls[2:]  # Two isolated batches run when retired UHC admission tests are absent.
                 if missing_test:
                     self.assertEqual(result.returncode, 1, result.stderr)
                     self.assertIn(f"Missing native profile test: tests/test_{missing_test}_postgres.py", result.stderr)
@@ -4175,6 +4175,9 @@ class Box:
         for failure in (None, 0, 1, 2):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
+                (root / "tests").mkdir()
+                for name in batches[1][2]:
+                    (root / "tests" / name).write_text("# synthetic test\n", encoding="utf-8")
                 command = root / "timeout"
                 command.write_text(f"#!{sys.executable}\n" + '''import json, os, sys
 with open(os.environ["CAPTURE"], "a") as output:
@@ -6202,7 +6205,7 @@ exit "$status"
                         (source / missing_path).unlink()
                     if rejection_test_paths[0] in present_paths:
                         write_snapshot_sharder(source)
-                    for test_path in historical_tail_paths[:3]:
+                    for test_path in (*historical_tail_paths[:3], "tests/test_uhc_semantic_build_postgres.py"):
                         (source / test_path).write_text("# synthetic PostgreSQL test\n", encoding="utf-8")
                     call_log = root / "calls"
                     env = {
@@ -6606,6 +6609,13 @@ run_core_postgres "postgresql://postgres:postgres@localhost:5432/ptg2_v3_lifecyc
             for failure in ("", *paths):
                 with self.subTest(lane=lane, failure=failure), tempfile.TemporaryDirectory() as temporary:
                     root = Path(temporary)
+                    (root / "tests").mkdir()
+                    for name in (
+                        "test_uhc_semantic_build_postgres.py",
+                        "test_uhc_semantic_build_lifecycle.py",
+                        "test_uhc_retained_dataset_postgres.py",
+                    ):
+                        (root / "tests" / name).write_text("# synthetic test\n", encoding="utf-8")
                     log = root / "calls"
                     log.touch()
                     script = CHECK_FUNCTIONS + r'''
@@ -6641,6 +6651,42 @@ run_core_postgres "$BASE_DSN" "$ROUTE_LANE"
                             self.assertLess(calls.index(["create", databases[index]]), calls.index(row))
                             self.assertGreater(calls.index(["drop", databases[index]]), calls.index(row))
                             self.assertEqual(row[-1], databases[index] if index else "base")
+
+    def test_retired_uhc_provider_file_postgres_batches_skip_when_absent(self):
+        dsn = "postgresql://postgres:postgres@localhost:5432/base"
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "tests").mkdir()
+            log = root / "calls"
+            log.touch()
+            script = CHECK_FUNCTIONS + r'''
+create_test_database() { printf 'create\t%s\n' "$1" >> "$CALL_LOG"; }
+drop_test_database() { printf 'drop\t%s\n' "$1" >> "$CALL_LOG"; }
+env() { while [[ "$1" == *=* ]]; do export "$1"; shift; done; "$@"; }
+python() { printf 'test\t%s\n' "$*" >> "$CALL_LOG"; }
+timeout() { shift 2; "$@"; }
+run_core_postgres "$BASE_DSN" core-imports-2
+run_provider_profile_postgres "$BASE_DSN" profile-storage
+'''
+            env = {
+                **os.environ,
+                "SOURCE_ROOT": str(root),
+                "CI_ROOT": str(ROOT),
+                "CALL_LOG": str(log),
+                "HLTHPRT_DB_USER": "postgres",
+                "HLTHPRT_DB_PASSWORD": "postgres",
+                "HLTHPRT_DB_DATABASE": "base",
+                "BASE_DSN": dsn,
+            }
+            result = bash_script(input=script, env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            logged = log.read_text()
+            self.assertNotIn("uhc_semantic_test_ci_runner", logged)
+            self.assertNotIn("test_uhc_semantic_build_postgres.py", logged)
+            self.assertNotIn("uhc_retained_admission_test_ci_runner", logged)
+            self.assertNotIn("test_uhc_retained_admission_postgres.py", logged)
+            self.assertIn("ptg_frozen_binding_test_ci_runner", logged)
+            self.assertIn("test_ptg2_candidate_audit_batch_postgres.py", logged)
 
     def test_result_archive_postgres_tests_use_isolated_databases(self):
         test_paths = (
