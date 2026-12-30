@@ -199,6 +199,27 @@ def _same_setting(before: Any, after: Any) -> bool:
     return before == after
 
 
+_REVIEWED_RUFF_LINT_UPDATES = (
+    (
+        {"select": ["E9", "F63", "F7", "F82"]},
+        {
+            "select": [
+                "E9",
+                "F",
+                "W605",
+                "B006",
+                "B007",
+                "B904",
+                "ASYNC",
+                "UP",
+                "RUF100",
+            ],
+            "ignore": ["ASYNC109", "ASYNC240"],
+        },
+    ),
+)
+
+
 def _reviewed_ruff_version_update(before: dict | None, after: dict | None) -> bool:
     """Allow the reviewed tool upgrade without changing any lint configuration."""
     if not isinstance(before, dict) or not isinstance(after, dict):
@@ -223,6 +244,44 @@ def _reviewed_ruff_version_update(before: dict | None, after: dict | None) -> bo
     )
 
 
+def _reviewed_ruff_policy_update(before: dict | None, after: dict | None) -> bool:
+    """Allow an exact reviewed Ruff lint rule expansion without altering other settings."""
+    if not isinstance(before, dict) or not isinstance(after, dict):
+        return False
+    previous, current = dict(before), dict(after)
+    previous_lint = previous.pop("lint", None)
+    current_lint = current.pop("lint", None)
+    if not isinstance(previous_lint, dict) or not isinstance(current_lint, dict):
+        return False
+    if not _same_setting(previous, current):
+        return False
+    previous_rest, current_rest = dict(previous_lint), dict(current_lint)
+    previous_rules = {
+        key: previous_rest.pop(key)
+        for key in ("select", "ignore")
+        if key in previous_rest
+    }
+    current_rules = {
+        key: current_rest.pop(key)
+        for key in ("select", "ignore")
+        if key in current_rest
+    }
+    if not _same_setting(previous_rest, current_rest):
+        return False
+    return any(
+        _same_setting(previous_rules, expected_before)
+        and _same_setting(current_rules, expected_after)
+        for expected_before, expected_after in _REVIEWED_RUFF_LINT_UPDATES
+    )
+
+
+def _reviewed_ruff_update(before: dict | None, after: dict | None) -> bool:
+    """Allow only reviewed Ruff version upgrades or exact reviewed lint rule expansions."""
+    return _reviewed_ruff_version_update(before, after) or _reviewed_ruff_policy_update(
+        before, after
+    )
+
+
 def _ruff_configuration_changes(base: str, head: str) -> bool:
     """Identify changed Ruff policy files before running either side under HEAD policy."""
 
@@ -234,7 +293,7 @@ def _ruff_configuration_changes(base: str, head: str) -> bool:
             return True
         contents = (_source_if_present(base, path), _source_if_present(head, path))
         before, after = (_ruff_pyproject_settings(content) for content in contents)
-        if not _same_setting(before, after) and not _reviewed_ruff_version_update(before, after):
+        if not _same_setting(before, after) and not _reviewed_ruff_update(before, after):
             return True
     return False
 
@@ -578,25 +637,60 @@ def _read_working_tree_source(repo_root: Path, path: str) -> bytes:
     return target.read_bytes()
 
 
+def _ancestor_ruff_config_paths(repo_root: Path, paths: list[str]) -> list[str]:
+    """Discover existing Ruff config files (including ignored ones) along changed paths' ancestors."""
+
+    discovered: list[str] = []
+    visited_dirs: set[Path] = set()
+    for rel_path in paths:
+        current = (repo_root / rel_path).parent
+        while current.is_relative_to(repo_root):
+            if current in visited_dirs:
+                break
+            visited_dirs.add(current)
+            for config_name in sorted(_RUFF_CONFIG_NAMES):
+                candidate = current / config_name
+                if candidate.exists() or candidate.is_symlink():
+                    discovered.append(candidate.relative_to(repo_root).as_posix())
+            if current == repo_root:
+                break
+            current = current.parent
+    return discovered
+
+
 def _assert_working_tree_ruff_configuration_unchanged(repo_root: Path, base: str) -> None:
     """Reject uncommitted Ruff configuration changes before linting working-tree Python files."""
 
-    candidates = list(dict.fromkeys(_working_tree_changed_paths(base) + _untracked_paths()))
+    changed_and_untracked = list(dict.fromkeys(_working_tree_changed_paths(base) + _untracked_paths()))
+    candidates = list(
+        dict.fromkeys(
+            changed_and_untracked + _ancestor_ruff_config_paths(repo_root, changed_and_untracked)
+        )
+    )
     for path in candidates:
         name = path.rsplit("/", 1)[-1]
         if name not in _RUFF_CONFIG_NAMES:
             continue
         if name != "pyproject.toml":
-            raise ValueError(
-                "Ruff configuration changes require an independent baseline review"
+            before_non_pyproject = _source_if_present(base, path)
+            target = repo_root / path
+            current_non_pyproject = (
+                _read_working_tree_source(repo_root, path)
+                if target.exists() or target.is_symlink()
+                else None
             )
+            if before_non_pyproject != current_non_pyproject:
+                raise ValueError(
+                    "Ruff configuration changes require an independent baseline review"
+                )
+            continue
         target = repo_root / path
         current_bytes = (
             _read_working_tree_source(repo_root, path) if target.exists() or target.is_symlink() else None
         )
         before = _ruff_pyproject_settings(_source_if_present(base, path))
         after = _ruff_pyproject_settings(current_bytes)
-        if not _same_setting(before, after) and not _reviewed_ruff_version_update(before, after):
+        if not _same_setting(before, after) and not _reviewed_ruff_update(before, after):
             raise ValueError(
                 "Ruff configuration changes require an independent baseline review"
             )
