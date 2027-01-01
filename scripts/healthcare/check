@@ -1573,6 +1573,17 @@ run_python_inference() (
     scripts/ci
   )
   local -a optional_ty_packages=(
+    api/control
+    api/http
+    api/npi
+    api/plan_pricing
+    api/pricing
+    api/ptg_serving
+    process/discovery
+    process/importers
+    process/profiles
+    process/ptg_pipeline
+    process/reference_archive
     process/registry
     support/custom_import_preflight
   )
