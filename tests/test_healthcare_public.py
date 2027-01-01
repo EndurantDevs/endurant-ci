@@ -4052,7 +4052,26 @@ run_python_inference
         required_packages = CHECK_FUNCTIONS.split("local -a required_ty_packages=(", 1)[1].split("  )", 1)[0].split()
         optional_packages = CHECK_FUNCTIONS.split("local -a optional_ty_packages=(", 1)[1].split("  )", 1)[0].split()
         self.assertEqual(required_packages, ["db/models", "scripts/readability", "scripts/ci"])
-        self.assertEqual(optional_packages, ["process/registry", "support/custom_import_preflight"])
+        self.assertEqual(
+            optional_packages,
+            [
+                "api/control",
+                "api/http",
+                "api/npi",
+                "api/plan_pricing",
+                "api/pricing",
+                "api/ptg_serving",
+                "process/discovery",
+                "process/importers",
+                "process/profiles",
+                "process/ptg_pipeline",
+                "process/reference_archive",
+                "process/registry",
+                "support/custom_import_preflight",
+            ],
+        )
+        self.assertEqual(optional_packages, sorted(optional_packages))
+        self.assertEqual(len(optional_packages), len(set(optional_packages)))
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             source = root / "source"
@@ -4068,6 +4087,9 @@ run_python_inference
                 pkg_file = source / package / "sample.py"
                 pkg_file.parent.mkdir(parents=True, exist_ok=True)
                 pkg_file.write_text("VALUE = 1\n", encoding="utf-8")
+            nested_optional = source / "process/importers/nested/leaf.py"
+            nested_optional.parent.mkdir(parents=True, exist_ok=True)
+            nested_optional.write_text("VALUE = 1\n", encoding="utf-8")
             # Even with a blanket .gitignore, tracked regular files must still be enumerated explicitly.
             (source / ".gitignore").write_text("db/models/\n", encoding="utf-8")
             subprocess.run(["git", "add", "-f", "."], cwd=source, check=True)
@@ -4104,7 +4126,8 @@ run_python_inference
             self.assertIn("has no tracked Python files: scripts/ci", empty_res.stderr)
             subprocess.run(["git", "checkout", "HEAD", "--", "scripts/ci"], cwd=source, check=True)
 
-            # Verify tracked files (including gitignored db/models/sample.py) and --extra-search-path are passed to ty.
+            # Verify tracked files (including gitignored db/models/sample.py and nested optional modules)
+            # and --extra-search-path are passed to ty with exact target sets and no duplicates.
             log_file = root / "pkg_ty.log"
             mock_script = CHECK_FUNCTIONS + f'''
 uv() {{
@@ -4131,12 +4154,104 @@ MOCKTY
 }}
 run_python_inference
 '''
+
+            def read_ty_check_args() -> tuple[list[str], list[str]]:
+                lines = log_file.read_text(encoding="utf-8").splitlines()
+                self.assertEqual(len(lines), 2, lines)
+                tokens = lines[1].split()
+                no_progress_idx = tokens.index("--no-progress")
+                return tokens[: no_progress_idx + 1], tokens[no_progress_idx + 1 :]
+
             ok_res = bash_script(input=mock_script, cwd=source, env=environment, capture_output=True, text=True)
             self.assertEqual(ok_res.returncode, 0, ok_res.stderr)
-            ty_call = log_file.read_text(encoding="utf-8").splitlines()[1]
-            self.assertIn("--extra-search-path support/custom_import_preflight", ty_call)
-            for package in (*required_packages, *optional_packages):
-                self.assertIn(f"{package}/sample.py", ty_call)
+            self.assertEqual(set(root.iterdir()), {source, log_file})
+            ok_flags, ok_targets = read_ty_check_args()
+            self.assertIn("--extra-search-path", ok_flags)
+            self.assertIn("support/custom_import_preflight", ok_flags)
+            expected_all_targets = [
+                *targets,
+                *(f"{package}/sample.py" for package in required_packages),
+                *(
+                    path
+                    for package in optional_packages
+                    for path in (
+                        ["process/importers/nested/leaf.py", "process/importers/sample.py"]
+                        if package == "process/importers"
+                        else [f"{package}/sample.py"]
+                    )
+                ),
+            ]
+            self.assertEqual(ok_targets, expected_all_targets)
+
+            # Absent optional packages (including all optional packages on older checkouts) are skipped cleanly.
+            log_file.unlink()
+            for package in optional_packages:
+                subprocess.run(["git", "rm", "-rq", package], cwd=source, check=True)
+            none_opt_res = bash_script(input=mock_script, cwd=source, env=environment, capture_output=True, text=True)
+            self.assertEqual(none_opt_res.returncode, 0, none_opt_res.stderr)
+            self.assertEqual(set(root.iterdir()), {source, log_file})
+            none_flags, none_targets = read_ty_check_args()
+            self.assertNotIn("--extra-search-path", none_flags)
+            self.assertNotIn("support/custom_import_preflight", none_flags)
+            self.assertEqual(
+                none_targets,
+                [*targets, *(f"{package}/sample.py" for package in required_packages)],
+            )
+
+            # Partial optional package presence checks present directories recursively and skips absent ones.
+            log_file.unlink()
+            present_optional = ("api/http", "process/importers")
+            for package in present_optional:
+                subprocess.run(["git", "checkout", "HEAD", "--", package], cwd=source, check=True)
+            partial_res = bash_script(input=mock_script, cwd=source, env=environment, capture_output=True, text=True)
+            self.assertEqual(partial_res.returncode, 0, partial_res.stderr)
+            self.assertEqual(set(root.iterdir()), {source, log_file})
+            partial_flags, partial_targets = read_ty_check_args()
+            self.assertNotIn("--extra-search-path", partial_flags)
+            self.assertNotIn("support/custom_import_preflight", partial_flags)
+            self.assertEqual(
+                partial_targets,
+                [
+                    *targets,
+                    *(f"{package}/sample.py" for package in required_packages),
+                    "api/http/sample.py",
+                    "process/importers/nested/leaf.py",
+                    "process/importers/sample.py",
+                ],
+            )
+            log_file.unlink()
+
+            # Present optional directory with no tracked Python files (even alongside a sibling file sharing
+            # its prefix), regular file, or symlink fails closed and leaves no temp directory behind.
+            (source / "api/plan_pricing").mkdir(parents=True, exist_ok=True)
+            empty_opt = bash_script(input=script, check=False, cwd=source, env=environment, capture_output=True, text=True)
+            self.assertEqual(empty_opt.returncode, 2, empty_opt.stderr)
+            self.assertIn("has no tracked Python files: api/plan_pricing", empty_opt.stderr)
+            self.assertEqual(set(root.iterdir()), {source})
+            (source / "api/plan_pricing").rmdir()
+
+            (source / "api/control").write_text("not a dir\n", encoding="utf-8")
+            file_opt = bash_script(input=script, check=False, cwd=source, env=environment, capture_output=True, text=True)
+            self.assertEqual(file_opt.returncode, 2, file_opt.stderr)
+            self.assertIn("is not a directory: api/control", file_opt.stderr)
+            self.assertEqual(set(root.iterdir()), {source})
+            (source / "api/control").unlink()
+
+            (source / "api/control").symlink_to("http")
+            link_opt = bash_script(input=script, check=False, cwd=source, env=environment, capture_output=True, text=True)
+            self.assertEqual(link_opt.returncode, 2, link_opt.stderr)
+            self.assertIn("must not be a symlink: api/control", link_opt.stderr)
+            self.assertEqual(set(root.iterdir()), {source})
+            (source / "api/control").unlink()
+
+            # Present optional package containing a tracked non-regular Python symlink fails closed.
+            (source / "api/http/bad_link.py").symlink_to("sample.py")
+            subprocess.run(["git", "add", "api/http/bad_link.py"], cwd=source, check=True)
+            bad_member = bash_script(input=script, check=False, cwd=source, env=environment, capture_output=True, text=True)
+            self.assertEqual(bad_member.returncode, 2, bad_member.stderr)
+            self.assertIn("contains non-regular path (120000): api/http/bad_link.py", bad_member.stderr)
+            self.assertEqual(set(root.iterdir()), {source})
+            subprocess.run(["git", "rm", "-fq", "api/http/bad_link.py"], cwd=source, check=True)
 
     def test_added_python_inference_checks_only_new_product_files_and_fails_closed(self):
         with tempfile.TemporaryDirectory() as temporary:
