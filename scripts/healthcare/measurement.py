@@ -13,7 +13,7 @@ from pathlib import Path, PurePosixPath
 from coverage import CoverageData
 
 MAX_FILE_BYTES = 32 * 1024 * 1024
-MAX_TOTAL_BYTES = 128 * 1024 * 1024 - 64 * 1024  # Reserve ZIP headers below the verifier limit.
+MAX_TOTAL_BYTES = 256 * 1024 * 1024 - 64 * 1024  # Reserve ZIP headers below the expanded verifier limit.
 POSTGRES_SHARDS = (
     "core-services", "core-services-2", "core-imports", "core-imports-2", "core-snapshots", "core-snapshots-2", "core-ptg",
     *(f"registry-{index}" for index in range(48)),

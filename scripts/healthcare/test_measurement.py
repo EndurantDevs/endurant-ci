@@ -203,7 +203,7 @@ class MeasurementChecks(unittest.TestCase):
                 finally:
                     sidecar.write_bytes(original_sidecar)
             self.assertEqual(MEASUREMENT.MAX_FILE_BYTES, 32 * 1024 * 1024)
-            self.assertEqual(MEASUREMENT.MAX_TOTAL_BYTES, 128 * 1024 * 1024 - 64 * 1024)
+            self.assertEqual(MEASUREMENT.MAX_TOTAL_BYTES, 256 * 1024 * 1024 - 64 * 1024)
             payload_size = sum(path.stat().st_size for path in output.iterdir() if path.name != "measurement.json")
             with patch.object(MEASUREMENT, "MAX_TOTAL_BYTES", payload_size - 1):
                 with self.assertRaisesRegex(ValueError, "aggregate limit"):
