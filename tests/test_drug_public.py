@@ -175,7 +175,7 @@ class PublicDrugTests(unittest.TestCase):
 set -euo pipefail
 {header}
 python_bin="${{PYTHON_BIN}}"
-RUNTIME_BASE_IMAGE="python:3.14.7-slim-trixie@sha256:synthetic"
+RUNTIME_BASE_IMAGE="python:3.15.3-slim-trixie@sha256:synthetic"
 runtime_tag="drug-ci-runtime:synthetic"
 runtime_name="drug-ci-runtime-synthetic"
 cleanup_required=0
@@ -212,7 +212,7 @@ runtime_image
                 )
                 src = root / "source"
                 src.mkdir()
-                (src / "Dockerfile").write_text("FROM python:3.14.7-slim-trixie@sha256:synthetic\n")
+                (src / "Dockerfile").write_text("FROM python:3.15.3-slim-trixie@sha256:synthetic\n")
                 env = {
                     **os.environ,
                     "STUB_ROOT": str(root),

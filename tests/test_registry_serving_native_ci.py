@@ -136,7 +136,7 @@ run_python_main 0
             self.other_capabilities()
             + r"""
 install_address_canon_wheel() { printf 'wheel\n' >> "$SOURCE_ROOT/native-order"; }
-rustc() { printf 'rustc 1.98.1\n'; }
+rustc() { printf 'rustc 1.101.0\n'; }
 python() { :; }
 run_scoped_archive_postgres() {
   printf 'tests\n' >> "$SOURCE_ROOT/native-order"
