@@ -1248,7 +1248,7 @@ drop_test_database() {
 psql() { printf 'extensions\t%s\n' "$*" >> "$CALL_LOG"; }
 rustc() {
   [ "$FAIL_STAGE" != prebuilt ] || return 127
-  echo "rustc $([ "$FAIL_STAGE" = rust-version ] && echo 1.98.0 || echo 1.98.1)"
+  echo "rustc $([ "$FAIL_STAGE" = rust-version ] && echo 1.100.0 || echo 1.101.0)"
 }
 rm() {
   if [[ "$FAIL_STAGE" = report-cleanup && "${!#}" = *"/healthcare-network-registry."* ]]; then return 23; fi
@@ -1796,7 +1796,7 @@ path.write_bytes(ET.tostring(report))
                             }
                             script = CHECK_FUNCTIONS + r'''
 git() { [[ "$FAIL_STAGE" != dirty && "$FAIL_STAGE" != untracked ]] || [[ "${!#}" != "$CHANGED_PATH" ]]; }
-rustc() { echo 'rustc 1.98.1'; }
+rustc() { echo 'rustc 1.101.0'; }
 verify_registry_native_wheel() {
   [[ "$2" = naic || "$2" = 1 || "$2" = publication-worker || "$2" = manual-location-commands ]] || return 99
   printf 'native-exports:%s\n' "$2" >> "$CALL_LOG"
@@ -4595,7 +4595,7 @@ run_provider_profile_postgres postgresql://synthetic/original
         self.assertNotIn("python -m pip", setup)
         self.assertNotIn("astral-sh/setup-uv@", setup)
         generator = (ROOT / "scripts/healthcare/compile_python_lock").read_text()
-        self.assertIn("uv --no-config venv --python 3.14.7", check)
+        self.assertIn("uv --no-config venv --python 3.15.3", check)
         self.assertIn("uv --no-config pip sync", installer)
         self.assertIn("hashlib.sha256", generator)
         self.assertIn('mktemp "$source_root/requirements-ci.lock.candidate.XXXXXX"', generator)
@@ -4701,7 +4701,7 @@ run_security
                 python = tools / "python"
                 python.write_text(f"#!{sys.executable}\n" + '''import os, sys
 if sys.argv[1:3] == ["-I", "-c"]:
-    print("3.14.7")
+    print("3.15.3")
 elif sys.argv[1:3] == ["-I", "-"]:
     program = sys.stdin.read()
     if "platform.system()" not in program:
@@ -4814,7 +4814,7 @@ else:
                 *(f"# Input: {name} ({hashlib.sha256((source / name).read_bytes()).hexdigest()})"
                   for name in input_names),
                 f"# Input: requirements-ci.in ({hashlib.sha256(ci_input.read_bytes()).hexdigest()})",
-                "# Target: CPython 3.14.7 (Linux x86_64)",
+                "# Target: CPython 3.15.3 (Linux x86_64)",
                 "# Resolver: uv 0.14.0",
                 "--only-binary :all:",
                 "",
@@ -4867,7 +4867,7 @@ else:
             write_source_lock(first)
             first_lock.write_text(
                 first_lock.read_text(encoding="utf-8").replace(
-                    "# Target: CPython 3.14.7 (Linux x86_64)", "# Target: CPython 3.14.6 (Linux x86_64)",
+                    "# Target: CPython 3.15.3 (Linux x86_64)", "# Target: CPython 3.15.2 (Linux x86_64)",
                 ),
                 encoding="utf-8",
             )
@@ -4998,23 +4998,23 @@ else:
             selected = root / "coverage.lock"
             full.write_text(
                 "--only-binary :all:\n\n"
-                "coverage==7.18.0 \\\n    --hash=sha256:" + "a" * 64 + "\n"
+                "coverage==7.18.1 \\\n    --hash=sha256:" + "a" * 64 + "\n"
                 "pytest==9.2.0 \\\n    --hash=sha256:" + "b" * 64 + "\n"
             )
             subprocess.run(
                 [sys.executable, "-c", coverage_program, str(selected), str(full)],
                 check=True, capture_output=True, text=True,
             )
-            self.assertIn("coverage==7.18.0", selected.read_text())
+            self.assertIn("coverage==7.18.1", selected.read_text())
             self.assertNotIn("pytest", selected.read_text())
 
             installed = root / "installed.lock"
-            installed.write_text("coverage==7.18.0\n")
+            installed.write_text("coverage==7.18.1\n")
             subprocess.run(
                 [sys.executable, "-c", comparison_program, str(selected), str(installed)],
                 check=True, capture_output=True, text=True,
             )
-            installed.write_text("coverage==7.18.0\npytest==9.2.0\n")
+            installed.write_text("coverage==7.18.1\npytest==9.2.0\n")
             mismatch = subprocess.run(
                 [sys.executable, "-c", comparison_program, str(selected), str(installed)],
                 capture_output=True, text=True,
@@ -5255,12 +5255,12 @@ ci_phase_begin() {
 install_python_dependencies() { prepare_python_environment; }
 cargo() {
   case "$*" in
-    'llvm-cov --version') echo 'cargo-llvm-cov 0.8.7'; return ;;
-    'audit --version') echo 'cargo-audit-audit 0.22.2'; return ;;
+    'llvm-cov --version') echo 'cargo-llvm-cov 0.9.4'; return ;;
+    'audit --version') echo 'cargo-audit-audit 0.23.0'; return ;;
   esac
   [ "$ci_phase_name" != "$FAIL_PHASE" ] || return 17
 }
-rustc() { echo 'rustc 1.98.1'; }
+rustc() { echo 'rustc 1.101.0'; }
 timeout() { [ "$ci_phase_name" != "$FAIL_PHASE" ] || return 17; }
 uv() {
   case "$*" in
@@ -5305,12 +5305,12 @@ public_common_test_run() { printf 'reuse\t%s\n' "$*" >> "$CALL_LOG"; touch "$2";
 public_common_test_provenance() { printf 'provenance\t%s\n' "$*" >> "$CALL_LOG"; }
 cargo() {
   case "$*" in
-    'audit --version') echo 'cargo-audit-audit 0.22.2'; return ;;
-    'llvm-cov --version') echo 'cargo-llvm-cov 0.8.7'; return ;;
+    'audit --version') echo 'cargo-audit-audit 0.23.0'; return ;;
+    'llvm-cov --version') echo 'cargo-llvm-cov 0.9.4'; return ;;
   esac
   printf 'cargo\t%s\t%s\n' "$*" "$PWD" >> "$CALL_LOG"
 }
-rustc() { echo 'rustc 1.98.1'; }
+rustc() { echo 'rustc 1.101.0'; }
 timeout() { shift 2; "$@"; }
 python() { printf 'python\t%s\n' "$*" >> "$CALL_LOG"; touch "${!#}"; }
 run_rust
@@ -5343,8 +5343,8 @@ run_rust
 install_python_dependencies() { :; }
 cargo() {
   case "$*" in
-    'llvm-cov --version') echo 'cargo-llvm-cov 0.8.7'; return ;;
-    'audit --version') echo 'cargo-audit-audit 0.22.2'; return ;;
+    'llvm-cov --version') echo 'cargo-llvm-cov 0.9.4'; return ;;
+    'audit --version') echo 'cargo-audit-audit 0.23.0'; return ;;
     'llvm-cov show-env --sh --remap-path-prefix')
       test "$CARGO_TARGET_DIR" = "$CARGO_LLVM_COV_TARGET_DIR"
       printf 'export RUSTFLAGS=instrumented\nexport LLVM_PROFILE_FILE=%q\n' "$CARGO_TARGET_DIR/profiles-%p-%m.profraw"
@@ -5352,7 +5352,7 @@ cargo() {
   esac
   printf 'cargo\t%s\t%s\t%s\t%s\n' "$*" "${RUSTFLAGS:-}" "$CARGO_LLVM_COV_TARGET_DIR" "${LLVM_COV_FLAGS:-}" >> "$CALL_LOG"
 }
-rustc() { echo 'rustc 1.98.1'; }
+rustc() { echo 'rustc 1.101.0'; }
 python() {
   if [ "$1" = -c ]; then command python3 "$@"; return; fi
   printf 'python\t%s\t%s\n' "$*" "${LLVM_PROFILE_FILE:-}" >> "$CALL_LOG"
@@ -5437,7 +5437,7 @@ run_rust
 install_python_dependencies() { :; }
 cargo() {
   case "$*" in
-    'llvm-cov --version') echo 'cargo-llvm-cov 0.8.7'; return ;;
+    'llvm-cov --version') echo 'cargo-llvm-cov 0.9.4'; return ;;
   esac
   printf '%s\t%s\n' "$*" "$CARGO_LLVM_COV_TARGET_DIR" >> "$CALL_LOG"
   case "$*" in
@@ -7172,7 +7172,7 @@ stage_native_wheel "$OUTPUT_DIRECTORY"
 """
             log = root / "calls"
             environment = {**os.environ, "CI_ROOT": str(ROOT), "SOURCE_ROOT": str(source), "CALL_LOG": str(log),
-                           "OUTPUT_DIRECTORY": str(output), "WHEEL_NAME": wheel_name, "RUSTC_VERSION": "1.98.0"}
+                           "OUTPUT_DIRECTORY": str(output), "WHEEL_NAME": wheel_name, "RUSTC_VERSION": "1.100.0"}
             # The build site keeps the pinned toolchain guarantee that consumers no longer check.
             rejected = bash_script(input=script, text=True, capture_output=True, timeout=10,
                                       env=environment)
@@ -7181,7 +7181,7 @@ stage_native_wheel "$OUTPUT_DIRECTORY"
             self.assertFalse(output.exists() and any(output.iterdir()))
             log.unlink()
             result = bash_script(input=script, text=True, capture_output=True, timeout=10,
-                                    env={**environment, "RUSTC_VERSION": "1.98.1"})
+                                    env={**environment, "RUSTC_VERSION": "1.101.0"})
             self.assertEqual(result.returncode, 0, result.stderr)
             calls = log.read_text().splitlines()
             self.assertEqual(calls[0], "deps")
@@ -7194,7 +7194,7 @@ stage_native_wheel "$OUTPUT_DIRECTORY"
             # A relative output directory resolves against the source root, not the crate directory.
             log.unlink()
             relative = bash_script(input=script, text=True, capture_output=True, timeout=10,
-                                      env={**environment, "RUSTC_VERSION": "1.98.1", "OUTPUT_DIRECTORY": "relative-artifact"})
+                                      env={**environment, "RUSTC_VERSION": "1.101.0", "OUTPUT_DIRECTORY": "relative-artifact"})
             self.assertEqual(relative.returncode, 0, relative.stderr)
             self.assertEqual(sorted(path.name for path in (source / "relative-artifact").iterdir()),
                              sorted([wheel_name, "ptg2-address-canon-wheel.sha256"]))

@@ -12,16 +12,16 @@ from tempfile import TemporaryDirectory
 
 TOOLS = (
     (
-        "https://github.com/taiki-e/cargo-llvm-cov/releases/download/v0.8.7/"
+        "https://github.com/taiki-e/cargo-llvm-cov/releases/download/v0.9.4/"
         "cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz",
-        "9a75fe29538d3800b3da57f6f6efb64cba5c720a257bf0cb8b51f39d495a9168",
+        "d01fe75620737e7319bedcee93cd3a44d312ed0c0702cff6d4ea3e1a1f98b482",
         "cargo-llvm-cov",
     ),
     (
-        "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.22.2/"
-        "cargo-audit-x86_64-unknown-linux-gnu-v0.22.2.tgz",
-        "ab28a1bdb54db4d5d8ad5981cf1f959410370b3d28250dbd35f6a44248620e39",
-        "cargo-audit-x86_64-unknown-linux-gnu-v0.22.2/cargo-audit",
+        "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/"
+        "cargo-audit-x86_64-unknown-linux-gnu-v0.23.0.tgz",
+        "b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59",
+        "cargo-audit-x86_64-unknown-linux-gnu-v0.23.0/cargo-audit",
     ),
 )
 

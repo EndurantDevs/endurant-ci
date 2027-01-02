@@ -129,7 +129,7 @@ fhir_catalog_native_test_paths
         result = self.shell(stubs + "\n" + r"""
 git() { :; }
 install_address_canon_wheel() { :; }
-rustc() { printf 'rustc 1.98.1\n'; }
+rustc() { printf 'rustc 1.101.0\n'; }
 python() { :; }
 run_scoped_archive_postgres() { printf '%s\n' "$@" > "$SOURCE_ROOT/registry-arguments"; }
 validate_registry_native_report() { :; }

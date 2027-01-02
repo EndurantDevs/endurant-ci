@@ -6,7 +6,7 @@ set -euo pipefail
 unset PYTHONPATH || true
 
 readonly UV_VERSION=0.14.0
-readonly PYTHON_VERSION=3.14.7
+readonly PYTHON_VERSION=3.15.3
 test "$(uv --no-config --version | awk '{print $2}')" = "$UV_VERSION"
 python_bin=$(uv --no-config python find "$PYTHON_VERSION")
 test "$("$python_bin" -I -c 'import platform; print(platform.python_version())')" = "$PYTHON_VERSION"
@@ -117,7 +117,7 @@ header = [
         f"# Input: {name} ({hashlib.sha256((inputs / name).read_bytes()).hexdigest()})"
         for name in ("requirements.txt", "requirements-dev.txt", "requirements-ci.in")
     ),
-    "# Target: CPython 3.14.7 (Linux x86_64)",
+    "# Target: CPython 3.15.3 (Linux x86_64)",
     f"# Resolver: uv {uv_version}",
 ]
 lock.write_text("\n".join(header) + "\n" + body, encoding="utf-8")

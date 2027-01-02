@@ -99,16 +99,16 @@ runs:
         ~/.cargo/registry/cache
         ~/.cargo/git/db
         source/support/ptg2_scanner/target
-      key: healthcare-cargo-${{ inputs.cargo-cache }}-${{ runner.os }}-1.98.1-${{ hashFiles('source/support/ptg2_scanner/Cargo.lock', 'source/support/ptg2_scanner/Cargo.toml') }}
+      key: healthcare-cargo-${{ inputs.cargo-cache }}-${{ runner.os }}-1.101.0-${{ hashFiles('source/support/ptg2_scanner/Cargo.lock', 'source/support/ptg2_scanner/Cargo.toml') }}
       restore-keys: |
-        healthcare-cargo-${{ inputs.cargo-cache }}-${{ runner.os }}-1.98.1-
+        healthcare-cargo-${{ inputs.cargo-cache }}-${{ runner.os }}-1.101.0-
   - name: Install exact Rust toolchain
     if: inputs.rust == 'true'
     shell: bash
     working-directory: source
-    run: 'rustup toolchain install 1.98.1 --profile minimal --component rustfmt --component clippy --component llvm-tools-preview
+    run: 'rustup toolchain install 1.101.0 --profile minimal --component rustfmt --component clippy --component llvm-tools-preview
       --no-self-update
 
-      rustup default 1.98.1
+      rustup default 1.101.0
 
       printf ''CARGO_INCREMENTAL=0\n'' >> "$GITHUB_ENV"'

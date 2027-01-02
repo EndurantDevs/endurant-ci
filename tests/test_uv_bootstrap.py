@@ -176,7 +176,7 @@ elif name == "tar":
                 )
                 expected_status = status or (0 if has_library else 1)
                 self.assertEqual(result.returncode, expected_status, result.stderr)
-                self.assertIn("--no-config venv --managed-python --python 3.14.7 ", calls.read_text())
+                self.assertIn("--no-config venv --managed-python --python 3.15.3 ", calls.read_text())
                 if expected_status:
                     self.assertEqual(path_file.read_text() + env_file.read_text(), "")
                     self.assertEqual(list(runner.iterdir()), [])
